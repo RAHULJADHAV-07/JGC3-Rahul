@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import active_user, require
-from .. import options
+from .. import models, options, schemas
 
 router = APIRouter(prefix="/api/options", tags=["options"])
 
@@ -30,6 +30,7 @@ def all_options(db: Session = Depends(get_db)):
     out["item_sequence"] = options.get_sequence(db)
     out["item_groups"] = options.get_groups(db)
     out["packaging_rules"] = options.get_pack_rules(db)
+    out["supplier_commission"] = options.get_commission(db)
     out["labels"] = {key: label for key, (label, _) in options.LISTS.items()}
     # Which modes of transport each port / term serves (Setup ticks them).
     out["modes"] = {key: options.get_modes(db, key) for key in options.MODE_LISTS}
@@ -201,3 +202,16 @@ def save_packaging_rules(rules: list = Body([], embed=True), db: Session = Depen
     """[{type, above_mm}] — one length per packaging type on the list."""
     return {"rules": options.save_pack_rules(db, rules)}
 
+
+
+# ---------- supplier commission (V-7.11.0) ----------
+
+@router.put("/commission", dependencies=[Depends(_write)])
+def save_commission(rows: list[schemas.CommissionRow] = Body([], embed=True, max_length=options.MAX_ENTRIES),
+                    db: Session = Depends(get_db)):
+    """[{supplier_id, pct}] — the whole board, as it should stand."""
+    known = {s.id for s in db.query(models.Supplier).all()}
+    gone = [r.supplier_id for r in rows if r.supplier_id not in known]
+    if gone:
+        raise HTTPException(404, "A supplier on the commission board no longer exists — reload and try again")
+    return {"rows": options.save_commission(db, [r.model_dump() for r in rows])}

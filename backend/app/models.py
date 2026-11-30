@@ -9,7 +9,7 @@ No seed / dummy rows are created — every record is entered through the API.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, String, Text, Integer, Float, ForeignKey, JSON, DateTime
+from sqlalchemy import Boolean, Column, String, Text, Integer, Float, ForeignKey, JSON, DateTime, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from .database import Base
@@ -231,6 +231,11 @@ class Item(Base):
     # item list every screen reads costs no extra query.
     price_from = Column(String, nullable=True)        # ISO yyyy-mm-dd
     price_set_at = Column(DateTime, nullable=True)
+    # Boxes of this item a standard container takes (V-7.11.0) — PP1509: 500.
+    # Times the pieces per box, it is what the price list spreads a container's
+    # transport and clearing over to cost one piece. NULL = not set: the price
+    # list then works it out from the box's volume (calc.boxes_per_container).
+    boxes_per_container = Column(Integer, nullable=True)
 
 
 class Transport(Base):
@@ -296,6 +301,11 @@ class Invoice(Base):
     # open order first; "custom" takes them from the orders named on each line
     # (InvoiceLine.po_alloc). NULL on an invoice from before the column — FIFO.
     allocation = Column(String, default="fifo")
+    # Post Shipment → Costing (V-7.11.0): this container's own charges and the
+    # rate its dollars were realised at — {barcode_sheet, carton_price,
+    # transport, other, bank, insurance, coo, realization_rate}. NULL until the
+    # costing is first saved; calc.costing_inputs fills the gaps.
+    costing = Column(JSON(none_as_null=True), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     # Read back in the order the cartons were numbered in — `position` is set
     # when the invoice is written (see routers/invoices.py), so the serial
@@ -433,6 +443,20 @@ class CostingLine(Base):
     fob_now = Column(Float, default=0.0)     # $ we sell at today
     fob_old = Column(Float, default=0.0)     # $ we sold at before
     item_id = Column(String, ForeignKey("items.id"), nullable=True)
+
+
+class PriceMargin(Base):
+    """The profit margin one item is costed at for one buyer — Other Reports →
+    Price list (V-7.11.0). The FOB it leads to is saved as the buyer's price
+    (PriceVersion); the margin is kept here so the next costing starts from it."""
+    __tablename__ = "price_margins"
+    __table_args__ = (UniqueConstraint("buyer_id", "item_id", name="uq_price_margin"),)
+    id = Column(String, primary_key=True, default=new_id)
+    buyer_id = Column(String, ForeignKey("buyers.id", ondelete="CASCADE"), nullable=False)
+    item_id = Column(String, ForeignKey("items.id", ondelete="CASCADE"), nullable=False)
+    margin_pct = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_by = Column(String, default="")
 
 
 class Setting(Base):

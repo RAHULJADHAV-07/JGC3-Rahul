@@ -7,6 +7,21 @@
 
 export const RELEASES = [
   {
+    version: "7.11.0",
+    date: "2026-12-01",
+    notes: [
+      "Costing has moved to Post Shipment Reports, as the last entry after Packing Declaration, CWD and Bill Regularisation. Pick the invoice (e.g. 6011) at the head of the page and Costing shows that container: its charges at the top and every line of the commercial invoice below, in the same order, supplier by supplier.",
+      "Costing → container charges: Barcode cost (₹ a sheet), Carton cost (₹ a box), Transportation and Other / FCL charges (CHA and the rest, ₹ for the container), Bank charges, Tata AIG and COO charges. The fixed exchange rate box is gone.",
+      "Costing → Realisation rate: type the ₹ each dollar of this invoice actually brought in (e.g. 92). It is kept for that invoice alone, and the sales value, profit and profit % follow it at once. Until it is typed, the current exchange rate on the price list stands in, and the screen says so.",
+      "Costing → item-wise: total pieces and boxes, purchase value (rate × pieces), barcode cost from the sheets each line uses, carton cost (boxes × ₹ a box), Transportation, Other / FCL, Bank, Tata AIG and COO each spread by pieces — never split evenly between lines — commission, total cost, sales value (FOB $ × realisation rate), profit, and profit % on the purchase value (not on sales). A Total row closes the table, a supplier-wise summary follows, and the download keeps the working as Excel formulas.",
+      "Setup → Additional settings → Supplier commission: pick a supplier from the list and type its commission % — Hansa and 3 is 3 % of the purchase value on every Hansa line. Hansa starts at 3 %; any supplier can be added, changed or taken off. Costing and the price list both use it.",
+      "Setup → Items: a new field, Boxes per container — e.g. PP1509: 500. Times the pieces per box, the price list spreads a container's transport and other charges over it. Left blank, it is worked out from the box's volume (and the price list says so).",
+      "Other Reports → Price list is now one list for the buyer picked at the head (the separate supplier list is gone; Description and HSN code are no longer shown). Per item: supplier, current purchase price with the new one typed under it, the difference % (25 % or more is flagged to check the entry), the estimated barcode, carton, transport, commission and other cost of a piece, profit margin %, the calculated FOB $ (four places), the final FOB $ typed to two places as the invoice takes it, and the actual profit % that final FOB leaves.",
+      "Price list → Dashboard: barcode, carton, transport and other charges, the quoted exchange rate (the one the buyer is quoted at, buffer included) and the current exchange rate. Every estimate on the list follows them as they are typed.",
+      "Price list → Save writes it all at once, holding from the date at the head: the new purchase price to the supplier's prices, the final FOB to this buyer's prices, and the margin beside it. The open orders it reaches are listed first, as before — a new purchase price reaches every buyer's open orders, a new FOB this buyer's.",
+    ],
+  },
+  {
     version: "7.10.3",
     date: "2026-11-27",
     notes: [

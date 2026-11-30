@@ -359,7 +359,9 @@ test("the papers offered follow the mode", () => {
   const all = ["14", "16", "16A", "18", "24", "26", "26A", "27", "34"];
   // By air only the client's air set (Docs/JG_Air_Docs) — no RoDTEP (16), no container papers.
   assert.deepEqual(docsForMode(all, "air"), ["14", "16A", "18", "26A"]);
-  assert.deepEqual(docsForMode(["7", "8", "20", "22", "29", "32", "35"], "air"), []);
+  // The costing (35) is no paper that travels with the goods — every mode has it (V-7.11.0).
+  assert.deepEqual(docsForMode(["7", "8", "20", "22", "29", "32", "35"], "air"), ["35"]);
+  assert.equal(docInMode("35", "water"), true);
   MODE_CHECKLIST.air.generated.forEach((no) => assert.equal(docInMode(no, "air"), true, no));
   assert.deepEqual(docsForMode(all, "water"), ["14", "16", "18", "24", "26", "27", "34"]);
   assert.deepEqual(docsForMode(all, "land"), docsForMode(all, "water"));
@@ -883,4 +885,86 @@ test("the papers: (BUNDLES) beside the length, and the HDP bundle count", () => 
   assert.equal(inBundles(box), false);                                        // without "(BUNDLES)" by their size
   assert.equal(isBundle({ ...box, pack: "carton", packSet: true }), false);   // unless a line says cartons
   assert.equal(isBundle({ ...plain, pack: "bundle", packSet: true }), true);
+});
+
+
+/* ---- V-7.11.0: the unified price list's arithmetic, and Costing's place ---- */
+import { pieceCost, priceEstimate, perPiece, inBasis, pctChange, suspect, twoPlaces } from "../src/lib/priceCosting.js";
+import { DOC_GROUPS as GROUPS_711 } from "../src/lib/docs/index.js";
+import { B_35 } from "../src/lib/docs/doc35.js";
+
+/* The same case backend/tests/test_v7110.py works through calc.price_estimate. */
+const PARAMS = { barcode_sheet: 20, carton_price: 56, transport_fcl: 25000, other_fcl: 50000, ex_rate: 91, real_rate: 88 };
+const ROW = { packing: 100, boxes_per_container: 500, sheets_per_box: 0.8, commission_pct: 3 };
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} ≠ ${b}`);
+
+test("a piece is costed as the API costs it", () => {
+  const e = priceEstimate(0.8, ROW, PARAMS, { margin: 10, finalFobPc: 0.01 });
+  near(e.barcode, 0.16, "barcode");
+  near(e.carton, 0.56, "carton");
+  assert.equal(e.container_pcs, 50000);
+  near(e.transport, 0.5, "transport");
+  near(e.other, 1.0, "other");
+  near(e.commission, 0.024, "commission");
+  near(e.cost, 3.044, "cost");
+  near(e.fob_calc, (3.044 * 1.1) / 91, "calculated FOB");
+  near(e.actual_pct, ((0.01 * 88 - 3.044) * 100) / 3.044, "actual profit");
+});
+
+test("no container, no commission, no FOB: nothing divided by nothing", () => {
+  const e = priceEstimate(2, { packing: 10, boxes_per_container: 0, sheets_per_box: 0 }, PARAMS);
+  assert.equal(e.transport, 0);
+  assert.equal(e.other, 0);
+  assert.equal(e.commission, 0);
+  assert.equal(e.actual_pct, null);
+  assert.equal(pieceCost(1, { packing: 0 }, PARAMS).carton, 0);
+  assert.equal(priceEstimate(1, ROW, { ...PARAMS, ex_rate: 0 }).fob_calc, 0);
+});
+
+test("the margin is added on top of the cost, at the quoted rate", () => {
+  const at0 = priceEstimate(0.8, ROW, PARAMS, { margin: 0 }).fob_calc;
+  near(priceEstimate(0.8, ROW, PARAMS, { margin: 5 }).fob_calc, at0 * 1.05, "5 %");
+  near(priceEstimate(0.8, ROW, { ...PARAMS, ex_rate: 92 }, { margin: 0 }).fob_calc, at0 * 91 / 92, "quoted rate");
+});
+
+test("bases, differences and two places", () => {
+  assert.equal(perPiece(1.13, "100"), 0.0113);
+  assert.equal(perPiece(0.85, "piece"), 0.85);
+  near(inBasis(0.0113, "100"), 1.13, "per 100");
+  assert.equal(pctChange(0, 5), null);
+  near(pctChange(0.8, 1.0), 25, "rise");
+  assert.equal(suspect(25), true);
+  assert.equal(suspect(-30), true);
+  assert.equal(suspect(10), false);
+  assert.equal(suspect(null), false);
+  assert.equal(twoPlaces(0.0113), 0.01);
+  assert.equal(twoPlaces(0.015), 0.02);
+});
+
+test("Costing closes the Post Shipment list and has left Other Reports", () => {
+  const post = GROUPS_711.find((g) => g.k === "POST").docs;
+  assert.deepEqual(post.slice(-3), ["34", "40", "35"]);
+  assert.equal(GROUPS_711.find((g) => g.k === "OTH").docs.includes("35"), false);
+});
+
+test("the costing paper prints the API's figures, a total row, and only what it is given", () => {
+  const inv = { id: "inv1", invoiceNo: "6011", date: "2026-11-01" };
+  const row = (id, sup, v) => ({ line_id: id, item_id: id, supplier_id: sup, supplier: sup.toUpperCase(), supplier_code: sup, gd: id.toUpperCase(),
+    code: id, pieces: v.pcs, boxes: v.box, sheets: 2, purchase_rate: 2, purchase: v.pcs * 2, usd: v.usd, barcode: 40, carton: v.box * 56,
+    transport: 10, other: 20, bank: 1, insurance: 1, coo: 1, commission: v.com || 0, commission_pct: v.com ? 3 : 0,
+    total_cost: v.pcs * 2 + 40 + v.box * 56 + 33 + (v.com || 0), sales: v.usd * 92, profit: v.usd * 92 - (v.pcs * 2 + 40 + v.box * 56 + 33 + (v.com || 0)), profit_pct: 1 });
+  const costing = { invoice_id: "inv1", container: { pieces: 300 },
+    inputs: { barcode_sheet: 20, carton_price: 56, transport: 20, other: 40, bank: 2, insurance: 2, coo: 2, realization_rate: 92, realization_set: true },
+    rows: [row("a", "kiran", { pcs: 100, box: 10, usd: 50 }), row("b", "hansa", { pcs: 200, box: 20, usd: 80, com: 12 })] };
+  const out = B_35({ inv, costing, supplierId: "" });
+  assert.match(out.html, /TOTAL/);
+  assert.match(out.html, /Realisation @ ₹92\.00/);
+  assert.match(out.html, /data-f="\{box\}\*56"/);                 // the carton cost is a live formula
+  assert.match(out.html, /data-f="IF\(\{pur\}=0,0,\{pft\}\*100\/\{pur\}\)"/); // profit % on the purchase value
+  assert.doesNotMatch(out.html, /NaN|undefined/);
+  const one = B_35({ inv, costing, supplierId: "hansa" });
+  assert.doesNotMatch(one.html, />A</);
+  assert.match(one.html, />B</);
+  // Another invoice's costing is never printed against this one.
+  assert.doesNotMatch(B_35({ inv: { ...inv, id: "other" }, costing, supplierId: "" }).html, /TOTAL/);
 });

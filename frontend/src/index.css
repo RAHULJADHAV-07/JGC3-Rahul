@@ -5251,3 +5251,40 @@ input[type="number"] {
 .num-in.bad {
   border-color: var(--red, #c0392b);
 }
+
+/* ---- Post Shipment → Costing (V-7.11.0) ---------------------------------- */
+.cs-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.cs-inputs .input { width: 100%; }
+.cs-rate { border-color: var(--teal); }
+.cs-sub { color: var(--faint); font-size: 10.5px; font-weight: 500; margin-left: 2px; }
+@media (max-width: 900px) {
+  .cs-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .cs-inputs { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Price list: the dashboard and the costed columns (V-7.11.0) -------- */
+.pc-dash {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.pc-dash .input { width: 100%; }
+.pc-rates { border-left: 2px solid var(--teal); padding-left: 10px; }
+.pc-fig { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-calc { color: var(--teal-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pc-warn { display: block; color: var(--amber-ink); font-size: 10.5px; font-weight: 600; margin-top: 2px; }
+.pc-est { display: block; color: var(--faint); font-size: 10px; }
+@media (max-width: 1100px) {
+  .pc-dash { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .pc-dash { grid-template-columns: minmax(0, 1fr); }
+}

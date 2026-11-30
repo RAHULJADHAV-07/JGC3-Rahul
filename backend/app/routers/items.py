@@ -186,6 +186,8 @@ def delete_item(iid: str, db: Session = Depends(get_db)):
     if orders or packed:
         raise HTTPException(409, f"{obj.code} is used on {orders} order line(s) and "
                                  f"{packed} packing line(s) — it cannot be deleted.")
+    # The margins it was costed at (Price list) go with it.
+    db.query(models.PriceMargin).filter_by(item_id=iid).delete(synchronize_session=False)
     db.delete(obj)
     db.commit()
     return None

@@ -124,6 +124,31 @@ const ctxOf = (data, no = "DEMO/2") => docCtx({
   suppliers: data.suppliers, poLines: data.poLines, transports: data.transports, invoices: data.invoices,
 });
 const ctx = ctxOf(D);
+/* Costing (35, V-7.11.0) prints what the API worked out for the invoice. The
+   demo has no API behind it, so the figures are worked here the way
+   calc.invoice_costing works them — enough to lay the paper out and check it. */
+const COST_IN = { barcode_sheet: 20, carton_price: 56, transport: 25000, other: 50000, bank: 1500, insurance: 1200, coo: 400,
+  realization_rate: 92, realization_set: true };
+function costingOf(c) {
+  const ls = C.L(c);
+  const pcs = ls.reduce((s, r) => s + r.pieces, 0);
+  const rows = ls.map((r, i) => {
+    const share = pcs ? r.pieces / pcs : 0;
+    const x = { line_id: `l${i}`, item_id: r.it.id, supplier_id: r.supId, supplier: r.sup?.name || "", supplier_code: r.sup?.code || "",
+      gd: r.it.gd, code: r.it.code, pieces: r.pieces, boxes: r.boxes, sheets: r.sheets, purchase_rate: r.valUnit, purchase: r.valTotal,
+      usd: r.fobTotal, barcode: r.sheets * COST_IN.barcode_sheet, carton: r.boxes * COST_IN.carton_price,
+      commission_pct: i % 2 ? 3 : 0 };
+    ["transport", "other", "bank", "insurance", "coo"].forEach((k) => { x[k] = COST_IN[k] * share; });
+    x.commission = (x.purchase * x.commission_pct) / 100;
+    x.total_cost = x.purchase + x.barcode + x.carton + x.transport + x.other + x.bank + x.insurance + x.coo + x.commission;
+    x.sales = x.usd * COST_IN.realization_rate;
+    x.profit = x.sales - x.total_cost;
+    x.profit_pct = x.purchase ? (x.profit * 100) / x.purchase : 0;
+    return x;
+  });
+  return { invoice_id: c.inv.id, container: { pieces: pcs }, inputs: COST_IN, rows };
+}
+ctx.costing = costingOf(ctx);
 
 /* ---- the checks ------------------------------------------------------------ */
 const results = [];
@@ -448,6 +473,29 @@ AIR.invoices[1].ship = {
 };
 const airCtx = ctxOf(AIR);
 const M = await server.ssrLoadModule("/src/lib/modes.js");
+/* Costing (35) — Post Shipment's last entry (V-7.11.0). */
+group("Costing (35)", () => {
+const A = "Costing (35)";
+check(A, "it closes the Post Shipment list", docs.DOC_GROUPS.find((g) => g.k === "POST").docs.slice(-1)[0] === "35");
+check(A, "it is in every mode", M.docInMode("35", "air") && M.docInMode("35", "water") && M.docInMode("35", "land"));
+const h = html("35");
+const t = text(h);
+const order = C.L(ctx).map((r) => r.it.gd);
+const at = order.map((g) => t.indexOf(` ${g} `));
+check(A, "every invoice line, in commercial-invoice order", at.every((x, i) => x >= 0 && (!i || at[i - 1] < x)), at.join(", "));
+check(A, "the total row", /TOTAL/.test(t));
+check(A, "the realisation rate, not a fixed exchange rate", /Realisation @ ₹92\.00/.test(t) && !/Rate @ Rs/.test(t));
+check(A, "the working stays live in Excel", /data-f="\{sales\}-\{cost\}"/.test(h) && /data-f="\{pcs\}\*/.test(h) && /data-sum="cost"/.test(h));
+check(A, "profit % on the purchase value", /data-f="IF\(\{pur\}=0,0,\{pft\}\*100\/\{pur\}\)"/.test(h));
+check(A, "no NaN, undefined or -0.00", !/NaN|undefined|-0\.00(?![0-9])/.test(t));
+const sup = ctx.costing.rows[0].supplier_id;
+const one = text(html("35", { ...ctx, supplierId: sup }));
+const others = ctx.costing.rows.filter((r) => r.supplier_id !== sup).map((r) => r.gd);
+check(A, "one supplier's lines when narrowed", others.every((g) => !one.includes(` ${g} `)) && one.includes(` ${ctx.costing.rows[0].gd} `));
+const elsewhere = text(html("35", { ...ctx, costing: { ...ctx.costing, invoice_id: "another" } }));
+check(A, "another invoice's costing is never printed on this one", !/TOTAL/.test(elsewhere) && /Post Shipment Reports → Costing/.test(elsewhere));
+});
+
 group("Air mode", () => {
   const A = "Air mode";
   const t = (no) => text(html(no, airCtx));

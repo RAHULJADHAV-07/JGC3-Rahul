@@ -1,7 +1,17 @@
-"""Costing sheet — rows plus the shared parameters they are worked against.
+"""Costing — Post Shipment → Costing, and the charges the price list costs with.
 
-Every row is returned with its `computed` block already worked out server-side,
-so the sheet, the reports and any future export all quote the same figures.
+  /invoice/{id}   one container's costing (V-7.11.0): its lines in commercial
+                  invoice order, each with the container's charges spread over
+                  it by pieces, and the realisation rate the invoice keeps.
+                  Worked out here, never in the browser, so the screen and the
+                  download quote the same figures (calc.invoice_costing).
+  /params         the price list's dashboard — barcode, carton, transport and
+                  other charges per container, the quoted and the current
+                  exchange rate. Read and saved from Other Reports → Price
+                  list, and the figures a new invoice's costing starts from.
+
+The older cost-working sheet (/, /preview, /upsert-by-item) is kept for the
+rows already on it; no screen writes to it any more.
 """
 import math
 from types import SimpleNamespace
@@ -11,13 +21,16 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import require
-from .. import models, schemas, calc
+from .. import models, schemas, calc, options
 
 router = APIRouter(prefix="/api/costing", tags=["costing"])
 
 PARAMS_KEY = "cost_params"
-# Reading and editing the sheet are the same right — costing is a single area.
+# Reading and editing the costing are the same right — costing is a single area.
 _read = _write = require("reports.costing")
+# The dashboard's charges and rates now sit on the price list (V-7.11.0), so
+# whoever keeps the price list keeps them too.
+_params = require("reports.costing", "reports.prices")
 
 
 def get_params(db: Session) -> schemas.CostParams:
@@ -35,12 +48,12 @@ def _out(line: models.CostingLine, params: schemas.CostParams) -> schemas.Costin
     return out
 
 
-@router.get("/params", response_model=schemas.CostParams, dependencies=[Depends(_read)])
+@router.get("/params", response_model=schemas.CostParams, dependencies=[Depends(_params)])
 def read_params(db: Session = Depends(get_db)):
     return get_params(db)
 
 
-@router.put("/params", response_model=schemas.CostParams, dependencies=[Depends(_write)])
+@router.put("/params", response_model=schemas.CostParams, dependencies=[Depends(_params)])
 def write_params(body: schemas.CostParams, db: Session = Depends(get_db)):
     row = db.get(models.Setting, PARAMS_KEY)
     if row:
@@ -49,6 +62,71 @@ def write_params(body: schemas.CostParams, db: Session = Depends(get_db)):
         db.add(models.Setting(key=PARAMS_KEY, value=body.model_dump()))
     db.commit()
     return body
+
+
+# ---------------------------------------------------------------------------
+# Post Shipment → Costing (V-7.11.0)
+# ---------------------------------------------------------------------------
+def _invoice(db: Session, iid: str) -> models.Invoice:
+    inv = db.get(models.Invoice, iid)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    return inv
+
+
+def _merged(inv: models.Invoice, body: schemas.InvoiceCostIn | None) -> dict:
+    """What the invoice keeps, with the figures sent laid over it. A figure
+    sent as null goes back to the dashboard's (or, for the realisation rate,
+    to not entered)."""
+    kept = {k: v for k, v in dict(inv.costing or {}).items() if k in calc.COST_INPUTS}
+    if body is not None:
+        for k, v in body.model_dump(exclude_unset=True).items():
+            if v is None:
+                kept.pop(k, None)
+            else:
+                kept[k] = float(v)
+    return kept
+
+
+def invoice_costing(db: Session, inv: models.Invoice, kept: dict) -> dict:
+    params = get_params(db)
+    inputs = calc.costing_inputs(kept, params)
+    ids = {l.item_id for l in inv.lines}
+    items = {i.id: i for i in db.query(models.Item).filter(models.Item.id.in_(ids)).all()} if ids else {}
+    sups = {s.id: s for s in db.query(models.Supplier).all()}
+    out = calc.invoice_costing(inv, items, inputs, options.commission_map(db), options.item_rank(db), sups)
+    return {"invoice_id": inv.id, "invoice_no": inv.invoice_no, "date": inv.date,
+            "inputs": inputs, "params": params.model_dump(), **out}
+
+
+@router.get("/invoice-formulas", dependencies=[Depends(_read)])
+def invoice_formulas():
+    """How each column of the invoice costing is derived — shown beside it."""
+    return [{"label": l, "rule": r} for l, r in calc.COSTING_REPORT_FORMULAS]
+
+
+@router.get("/invoice/{iid}", dependencies=[Depends(_read)])
+def read_invoice_costing(iid: str, db: Session = Depends(get_db)):
+    inv = _invoice(db, iid)
+    return invoice_costing(db, inv, _merged(inv, None))
+
+
+@router.post("/invoice/{iid}/preview", dependencies=[Depends(_read)])
+def preview_invoice_costing(iid: str, body: schemas.InvoiceCostIn, db: Session = Depends(get_db)):
+    """The costing at figures being typed — nothing is saved."""
+    inv = _invoice(db, iid)
+    return invoice_costing(db, inv, _merged(inv, body))
+
+
+@router.put("/invoice/{iid}", dependencies=[Depends(_write)])
+def save_invoice_costing(iid: str, body: schemas.InvoiceCostIn, db: Session = Depends(get_db)):
+    """Keep this container's charges and realisation rate on the invoice."""
+    inv = _invoice(db, iid)
+    kept = _merged(inv, body)
+    inv.costing = kept or None
+    db.commit()
+    db.refresh(inv)
+    return invoice_costing(db, inv, _merged(inv, None))
 
 
 @router.get("/formulas", dependencies=[Depends(_read)])

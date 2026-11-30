@@ -11,8 +11,10 @@ import {
 import DownloadMenu from "../../components/ui/DownloadMenu.jsx";
 import {
   useInvoices, useItems, useBuyers, useSuppliers, useTransports, usePoLines, useSupplierRefs,
-  useInvoiceMutations, usePoList, useOptions,
+  useInvoiceMutations, usePoList, useOptions, useInvoiceCosting,
 } from "../../api/hooks.js";
+import { useAuth } from "../../auth/AuthProvider.jsx";
+import InvoiceCostingPanel from "../costing/InvoiceCostingPanel.jsx";
 import { useHiddenFields, useDocColumnRules } from "../../lib/columnPrefs.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { useIsMobile } from "../../lib/useIsMobile.js";
@@ -42,7 +44,14 @@ import { useTransportLoader } from "../../lib/loaderMode.js";
                        packed before there is anything to declare.
 
    `group` (a DOC_GROUPS key) narrows the page to one menu head, which is how
-   the PO / Suppliers' / Pre- / Post-Shipment Reports entries reuse it. */
+   the PO / Suppliers' / Pre- / Post-Shipment Reports entries reuse it.
+
+   Costing (35) closes the Post Shipment list (V-7.11.0). It is not a paper
+   laid out in the browser but the container's costing, worked out by the API
+   for the invoice picked above; opened, it takes the preview's place, and its
+   download carries whatever the costing screen shows. Only those who hold
+   Costing see it. */
+const COSTING = "35";
 
 
 /* Editable shipment details above the Pre-Shipment set. Saving writes to the
@@ -136,6 +145,8 @@ export default function DocumentsPage({ group }) {
   const toast = useToast();
   const mobile = useIsMobile();
   const [params, setParams] = useSearchParams();
+  const { has } = useAuth();
+  const canCost = has("reports.costing");
 
   const invq = useInvoices();
   const poq = usePoList();
@@ -169,8 +180,18 @@ export default function DocumentsPage({ group }) {
      on the page — the preview, each download, the stage bundles — follows it. */
   const [supId, setSupId] = useState("");
 
-  const groupMeta = group ? DOC_GROUPS.find((g) => g.k === group) : null;
-  const catalogue = groupMeta ? [groupMeta] : DOC_GROUPS;
+  /* The costing is only for whoever holds Costing — for anybody else it is not
+     on the list, in a bundle or behind a link. */
+  const allowed = (no) => String(no) !== COSTING || canCost;
+  const { groupMeta, catalogue } = useMemo(() => {
+    const ok = (no) => String(no) !== COSTING || canCost;
+    const g0 = group ? DOC_GROUPS.find((g) => g.k === group) : null;
+    const meta = g0 ? { ...g0, docs: g0.docs.filter(ok) } : null;
+    return {
+      groupMeta: meta,
+      catalogue: meta ? [meta] : DOC_GROUPS.map((g) => ({ ...g, docs: g.docs.filter(ok) })).filter((g) => g.docs.length),
+    };
+  }, [group, canCost]);
   const heading = groupMeta ? groupMeta.t : "Documents";
   /* Every document on this screen, once each — a paper filed under two menu
      heads (23) would otherwise be built twice in the whole-library bundle. */
@@ -189,7 +210,7 @@ export default function DocumentsPage({ group }) {
     const want = params.get("inv");
     if (!doc && !want) return;
     if (doc) {
-      if (DOC_META[doc]) { setOpen(doc); setQ(""); }
+      if (DOC_META[doc] && allowed(doc)) { setOpen(doc); setQ(""); }
       else toast("That document is not in the library — pick one from the list.", { tone: "error" });
     }
     if (want) setInvId(want);
@@ -248,12 +269,22 @@ export default function DocumentsPage({ group }) {
   const sup = supsHere.some((s) => s.id === supId) ? supId : "";
   const supCodeOf = (id) => suppliers.find((s) => s.id === id)?.code || "";
 
+  /* The costing the downloads print: what the Costing screen shows while it is
+     open (typed figures included), else what is saved on the invoice. */
+  const costingOn = canCost && allDocsAnyMode.includes(COSTING);
+  const savedCosting = useInvoiceCosting(inv?.id, costingOn);
+  const [liveCosting, setLiveCosting] = useState(null);
+  const costing = (open === COSTING && liveCosting?.invoice_id === inv?.id ? liveCosting : null)
+    || (savedCosting.data?.invoice_id === inv?.id ? savedCosting.data : null);
   const invCtx = useMemo(
-    () => (inv ? docCtx({
-      invoice: inv, items, buyers, suppliers, poLines, transports, invoices,
-      supplierId: sup, sequence, groups: itemGroups, hidden, colRules, packRule,
-    }) : null),
-    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, sequence, itemGroups, hidden, colRules, packRule],
+    () => (inv ? {
+      ...docCtx({
+        invoice: inv, items, buyers, suppliers, poLines, transports, invoices,
+        supplierId: sup, sequence, groups: itemGroups, hidden, colRules, packRule,
+      }),
+      costing: costingOn ? costing : null,
+    } : null),
+    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, sequence, itemGroups, hidden, colRules, packRule, costingOn, costing],
   );
   const orderCtx = useMemo(
     () => (po ? poCtx({
@@ -287,6 +318,7 @@ export default function DocumentsPage({ group }) {
   }
 
   const done = shipComplete(inv?.ship);
+  const isCosting = !poMode && open === COSTING && canCost;
   const isPre = groupMeta?.k === "PRE";
   const split = supplierSplitDocs(open, ctx);
   const previewHtml = renderDocument(open, ctx);
@@ -312,7 +344,9 @@ export default function DocumentsPage({ group }) {
   /* A stage downloads as one workbook (a sheet per document), one print job or
      one Word document, rather than a dozen separate files. Each paper is built
      from its own source, so a mixed set still comes out right. */
-  const stageMenu = (title, nums) => {
+  const stageMenu = (title, all) => {
+    // The costing goes into a bundle once it has been worked out.
+    const nums = all.filter((no) => String(no) !== COSTING || invCtx?.costing);
     const file = `${title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${stamp}`;
     const none = () => toast(`Nothing to build for ${title} yet`);
     const many = `${title} — ${nums.length} documents`;
@@ -323,6 +357,36 @@ export default function DocumentsPage({ group }) {
       onWord: async () => (await downloadStageWord(file, nums, ctxFor) ? toast(`${many}, one Word file`) : none()),
     };
   };
+
+  /* The list of papers — beside the preview, or beside the costing's charges. */
+  const docList = (
+          <Card style={{ overflow: "hidden", alignSelf: "start" }}>
+            <div style={{ maxHeight: 660, overflowY: "auto" }}>
+              {groups.map((g) => (
+                <div key={g.k}>
+                  <div className="doc-group-head">
+                    <span className="g">
+                      <span className="doc-group-k">{g.k}</span>
+                      <span className="doc-group-t">{g.t}</span>
+                      <span className="doc-group-n">{g.docs.length}</span>
+                    </span>
+                    <DownloadMenu size="sm" {...stageMenu(g.t, g.docs)} />
+                  </div>
+                  {g.docs.map((no) => (
+                    <div key={no} className={`doc-item${!mobile && open === no ? " on" : ""}`}>
+                      <button type="button" className="doc-pick" onClick={() => setOpen(no)}
+                        aria-current={!mobile && open === no ? "true" : undefined}>
+                        <span className="doc-name">{docTitle(no)}</span>
+                      </button>
+                      <DownloadMenu size="sm" {...docMenu(no)} />
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {!groups.length && <Empty icon={Search} title={`Nothing matches “${q}”`}>Try a word like “packing”, “VGM”, “invoice”.</Empty>}
+            </div>
+          </Card>
+  );
 
   return (
     <div className="stack">
@@ -380,34 +444,24 @@ export default function DocumentsPage({ group }) {
 
       {isPre && inv && <PreShipPanel inv={inv} onWizard={() => setWizOpen(true)} />}
 
+      {/* Costing (V-7.11.0): its charges stand beside the list, and the figures
+          and the item-wise table take the page's whole width under both. */}
+      {isCosting ? (
+        <InvoiceCostingPanel inv={inv} supplierId={sup} supCode={supCodeOf} onResult={setLiveCosting}
+          aside={docList}
+          head={(
+            <Card style={{ overflow: "hidden" }}>
+              <CardHead icon={FileText} title={docFullTitle(open)}>
+                <span style={{ fontSize: 11.5, color: "var(--faint)" }}>
+                  {inv.invoice_no} · {dmy(inv.date)}{sup ? <> · {supCodeOf(sup)} only</> : null}
+                </span>
+                <DownloadMenu {...docMenu(open)} disabled={!invCtx?.costing} />
+              </CardHead>
+            </Card>
+          )} />
+      ) : (
       <div className="split-docs">
-        <Card style={{ overflow: "hidden", alignSelf: "start" }}>
-          <div style={{ maxHeight: 660, overflowY: "auto" }}>
-            {groups.map((g) => (
-              <div key={g.k}>
-                <div className="doc-group-head">
-                  <span className="g">
-                    <span className="doc-group-k">{g.k}</span>
-                    <span className="doc-group-t">{g.t}</span>
-                    <span className="doc-group-n">{g.docs.length}</span>
-                  </span>
-                  <DownloadMenu size="sm" {...stageMenu(g.t, g.docs)} />
-                </div>
-                {g.docs.map((no) => (
-                  <div key={no} className={`doc-item${!mobile && open === no ? " on" : ""}`}>
-                    <button type="button" className="doc-pick" onClick={() => setOpen(no)}
-                      aria-current={!mobile && open === no ? "true" : undefined}>
-                      <span className="doc-name">{docTitle(no)}</span>
-                    </button>
-                    <DownloadMenu size="sm" {...docMenu(no)} />
-                  </div>
-                ))}
-              </div>
-            ))}
-            {!groups.length && <Empty icon={Search} title={`Nothing matches “${q}”`}>Try a word like “packing”, “VGM”, “invoice”.</Empty>}
-          </div>
-        </Card>
-
+        {docList}
         {mobile ? (
           /* No preview on a phone: a document laid out for A4 is unreadable at
              390px, and what is actually wanted here is the file. The list
@@ -476,6 +530,7 @@ export default function DocumentsPage({ group }) {
         </Card>
         )}
       </div>
+      )}
 
       <Card pad>
         <div className="row wrap" style={{ gap: 12, justifyContent: "space-between" }}>

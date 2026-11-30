@@ -129,6 +129,8 @@ function Palette({ onClose, go, has }) {
       ? DOC_GROUPS.flatMap((g) => g.docs.map((no) => ({
         kind: "doc", id: no, label: docFullTitle(no), sub: g.t, icon: FileText,
       }))).filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i)
+        // The costing (Post Shipment, V-7.11.0) only for whoever holds Costing.
+        .filter((e) => e.id !== "35" || has("reports.costing"))
       : [];
     const all = [...pages, ...docs];
     const s = q.trim().toLowerCase();

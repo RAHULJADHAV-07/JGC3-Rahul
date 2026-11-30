@@ -220,7 +220,9 @@ before writing, so the log is evidence rather than another place secrets live.
 | Invoices | `/api/invoices` (with computed `status`, `/serials`) |
 | Dashboard matrix | `/api/dashboard/matrix` |
 | Reports | `/api/reports/item-detail`, `/api/reports/balance` |
-| Costing | `/api/costing` (rows carry a computed block), `/params`, `/formulas` |
+| Costing | `/api/costing/invoice/{id}` (GET; `/preview` POST; PUT saves the invoice's charges and realisation rate), `/invoice-formulas`, `/params` (the price list's dashboard) |
+| Price list | `/api/prices/costing/{buyer}` (per item: what a piece is costed from), `/unified/{buyer}` (purchase price, final FOB and margin in one save), `/supplier`, `/buyer/{id}`, `/reach`, `/history/{item}`, `/revisions` |
+| Supplier commission | `/api/options/commission` (PUT `{rows: [{supplier_id, pct}]}`; read with `/api/options`) |
 
 ## Tests
 

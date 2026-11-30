@@ -49,6 +49,7 @@ def delete_buyer(bid: str, db: Session = Depends(get_db)):
     if orders or invoices:
         raise HTTPException(409, f"{obj.name} is named on {orders} order line(s) and "
                                  f"{invoices} invoice(s) — it cannot be deleted.")
+    db.query(models.PriceMargin).filter_by(buyer_id=bid).delete(synchronize_session=False)
     db.delete(obj)
     db.commit()
     return None

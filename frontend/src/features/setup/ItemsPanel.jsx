@@ -48,6 +48,7 @@ const COLS = (supCode) => ({
   barcode: { label: "Bar code", w: 132, render: (it) => <Mono>{it.barcode || "—"}</Mono> },
   hsn: { label: "HSN", w: 96, render: (it) => <Mono>{it.hsn || "—"}</Mono> },
   volume: { label: "Vol/box", w: 82, align: "r", render: (it) => num(it.volume, 3) },
+  boxesPerContainer: { label: "Boxes/cntr", w: 92, align: "r", render: (it) => (it.boxes_per_container ? Number(it.boxes_per_container).toLocaleString("en-IN") : <span style={{ color: "var(--faint)" }}>—</span>) },
   packagingType: { label: "Packaging", w: 100, render: (it) => it.packaging_type || "Cartons" },
   netPerBox: { label: "Net/box", w: 82, align: "r", render: (it) => num(it.net_per_box, 3) },
   grossPerBox: { label: "Gross/box", w: 90, align: "r", render: (it) => num(it.gross_per_box, 3) },
@@ -67,7 +68,7 @@ const COLS = (supCode) => ({
 const PRESETS = {
   buyer: { label: "Buyer sheet", hint: "The constant fields on the 2A buyer master — handy for verifying item pricing.", keys: ["gd", "code", "size", "length", "packUnit", "packing", "description", "barcode", "hsn", "volume", "netPerBox", "grossPerBox", "stk", "typeUp", "unitValue", "unitFob", "supplier"] },
   supplier: { label: "Supplier sheet", hint: "The constant fields on the 7A supplier master. BG and PC are the bag and piece stickers a box carries.", keys: ["gd", "code", "oswin", "gl", "size", "length", "packing", "description", "barcode", "hsn", "volume", "bgPerBox", "pPerBox", "stk", "unitValue", "fobpc", "supplier"] },
-  all: { label: "All fields", hint: "Every column stored on an item.", keys: ["gd", "code", "oswin", "gl", "description", "size", "length", "packUnit", "packing", "packagingType", "uom", "barcode", "hsn", "volume", "netPerBox", "grossPerBox", "bgPerBox", "pPerBox", "stk", "typeUp", "range", "unitValue", "unitFob", "fobpc", "sheet", "supplier"] },
+  all: { label: "All fields", hint: "Every column stored on an item.", keys: ["gd", "code", "oswin", "gl", "description", "size", "length", "packUnit", "packing", "packagingType", "uom", "barcode", "hsn", "volume", "boxesPerContainer", "netPerBox", "grossPerBox", "bgPerBox", "pPerBox", "stk", "typeUp", "range", "unitValue", "unitFob", "fobpc", "sheet", "supplier"] },
 };
 
 /* Column manager — drag to reorder, tick to show, and add or drop columns.
@@ -194,6 +195,7 @@ const EXPORT_BY_KEY = (supCode) => ({
   barcode: [{ h: "Bar code", key: "barcode", f: (r) => r.barcode }],
   hsn: [{ h: "HSN", key: "hsn", f: (r) => r.hsn }],
   volume: [{ h: "Vol / box m³", key: "volume", t: "num3", v: (r) => r.volume }],
+  boxesPerContainer: [{ h: "Boxes / container", key: "bpc", t: "int", v: (r) => r.boxes_per_container || 0 }],
   netPerBox: [{ h: "Net / box kg", key: "net", t: "num3", v: (r) => r.net_per_box }],
   grossPerBox: [{ h: "Gross / box kg", key: "gross", t: "num3", v: (r) => r.gross_per_box }],
   bgPerBox: [{ h: "BG / box", key: "bg", t: "int", v: (r) => r.bg_per_box }],

@@ -120,8 +120,8 @@ without duplicating anything, and it never overwrites a record you have since
 corrected in Setup.
 
 Then create purchase orders, record packing (invoices) and add shipment
-details — the dashboard, PO roll-up, balance register and costing sheet
-update live from that data.
+details — the dashboard, PO roll-up, balance register and each invoice's
+costing (Post Shipment Reports → Costing) update live from that data.
 
 ## The master workbook
 
@@ -214,11 +214,25 @@ Setup masters → Purchase Orders → Packing (invoices, FIFO or chosen-PO alloc
 Shipment details (vehicle → container → BL, status lifecycle) → Reports and
 Costing. Business logic (box counts, FIFO balance, dashboard matrix, PO
 roll-up, serials, status, cost working) lives in `backend/app/calc.py` as the
-single source of truth — the costing sheet returns every row with its figures
-already worked out, so no two screens can disagree.
+single source of truth — an invoice's costing comes back with every line
+already worked out (`calc.invoice_costing`), so the screen and the download
+cannot disagree.
+
+**Costing (V-7.11.0).** Post Shipment Reports → Costing costs one invoice
+(one container): its charges — barcode ₹/sheet, carton ₹/box, transport,
+other/FCL, bank, Tata AIG, COO — and its own realisation rate are kept on the
+invoice (`invoices.costing`). Transport, other, bank, Tata AIG and COO are
+spread over the lines by pieces; commission comes from Setup → Additional
+settings → Supplier commission (Hansa 3 % until the board is saved); profit %
+is on the purchase value. Other Reports → Price list is one list per buyer:
+purchase price, the estimated cost of a piece over the item's boxes per
+container (Setup → Items), margin, calculated and final FOB, actual profit —
+`calc.price_estimate`, mirrored for live typing in
+`frontend/src/lib/priceCosting.js`.
 
 Tables: `users`, `suppliers`, `buyers`, `items`, `transports`, `po_lines`,
-`invoices`, `invoice_lines`, `costing_lines`, `settings`.
+`invoices`, `invoice_lines`, `costing_lines`, `price_versions`,
+`price_revisions`, `price_margins`, `settings`.
 
 **Schema changes.** `Base.metadata.create_all` makes missing tables but never
 missing columns, so `app/migrate.py` runs at startup and adds any column the

@@ -98,9 +98,12 @@ export const AIR_ONLY_DOCS = ["16A", "26A"];
 /* An air shipment is papered with the client's air set and nothing else
    (Docs/JG_Air_Docs) — the sixteen documents its checklist names below. A sea
    (or land) shipment has the whole library less the air-only papers. */
-export const docInMode = (no, mode) => (mode === "air"
+/* Not papers that travel with the goods, so the mode does not touch them: the
+   container's costing (35, V-7.11.0) is worked out however it went. */
+export const ANY_MODE_DOCS = ["35"];
+export const docInMode = (no, mode) => (ANY_MODE_DOCS.includes(String(no)) || (mode === "air"
   ? MODE_CHECKLIST.air.generated.includes(String(no))
-  : !AIR_ONLY_DOCS.includes(String(no)));
+  : !AIR_ONLY_DOCS.includes(String(no))));
 
 export const docsForMode = (nos, mode) => (nos || []).filter((no) => docInMode(no, mode));
 

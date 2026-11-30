@@ -539,3 +539,60 @@ def remember(db: Session, key: str, value) -> None:
         return
     row.value = {**(row.value or {}), "values": clean_list(values + [text])}
 
+
+
+# ---------- supplier commission (V-7.11.0) ----------
+#
+# Setup → Additional settings → Supplier commission: the suppliers whose goods
+# carry a buying commission, each with its percentage of the purchase value.
+# Post Shipment → Costing charges it on every invoice line of that supplier;
+# the price list adds it to the cost of a piece. A supplier not on the board
+# carries none.
+#
+# Never saved, the board is Hansa at 3 % — the arrangement the office already
+# works to — so the costing is right before anybody has opened the settings.
+
+COMMISSION_KEY = "supplier_commission"
+DEFAULT_COMMISSION_PCT = 3.0
+MAX_COMMISSION_PCT = 100.0
+
+
+def _default_commission(db: Session) -> list[dict]:
+    return [{"supplier_id": s.id, "pct": DEFAULT_COMMISSION_PCT}
+            for s in _suppliers(db) if "hansa" in f"{s.name or ''} {s.code or ''}".lower()]
+
+
+def clean_commission(rows, supplier_ids) -> list[dict]:
+    """[{supplier_id, pct}] — suppliers that exist, each once (the first entry
+    wins), a percentage from 0 to 100, in the order given."""
+    out, seen = [], set()
+    for r in (rows or [])[:MAX_ENTRIES]:
+        if not isinstance(r, dict):
+            continue
+        sid = str(r.get("supplier_id") or "")
+        try:
+            pct = float(r.get("pct"))
+        except (TypeError, ValueError):
+            continue
+        if sid not in supplier_ids or sid in seen or pct != pct or not 0 <= pct <= MAX_COMMISSION_PCT:
+            continue
+        seen.add(sid)
+        out.append({"supplier_id": sid, "pct": round(pct, 4)})
+    return out
+
+
+def get_commission(db: Session) -> list[dict]:
+    row = _row(db, COMMISSION_KEY)
+    if row is None:
+        return _default_commission(db)
+    return clean_commission((row.value or {}).get("rows"), {s.id for s in _suppliers(db)})
+
+
+def save_commission(db: Session, rows) -> list[dict]:
+    _save(db, COMMISSION_KEY, {"rows": clean_commission(rows, {s.id for s in _suppliers(db)})})
+    return get_commission(db)
+
+
+def commission_map(db: Session) -> dict:
+    """supplier id → commission %, for the suppliers on the board."""
+    return {r["supplier_id"]: r["pct"] for r in get_commission(db)}

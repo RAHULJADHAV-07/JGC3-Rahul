@@ -1326,3 +1326,225 @@ COSTING_FORMULAS = [
     ["Profit / pc (₹)", "Sell now × realisation ₹/$ − cost per pc"],
     ["Profit %", "Profit per pc × 100 ÷ cost per pc"],
 ]
+
+
+# ============================================================================
+# Post Shipment → Costing (V-7.11.0) — what one container really cost
+# ============================================================================
+# One invoice is one container. Its lines are costed in the order the
+# commercial invoice lists them (the item sequence, as every paper reads it):
+#
+#   Purchase value   = purchase rate × pieces          (as invoiced)
+#   Barcode cost     = barcode sheets the line uses × ₹ per sheet
+#   Carton cost      = boxes × ₹ per carton
+#   Transport, Other / FCL, Bank, Tata AIG, COO
+#                    = (container's charge ÷ container's pieces) × line's pieces
+#                      — spread by pieces, never split evenly between lines
+#   Commission       = purchase value × the supplier's % (Setup → Additional
+#                      settings → Supplier commission; none if not listed)
+#   Total cost       = all of the above
+#   Sales value ₹    = the line's FOB $ × the invoice's realisation rate
+#   Profit           = sales value − total cost
+#   Profit %         = profit ÷ PURCHASE value × 100 (not ÷ sales)
+# ============================================================================
+
+COST_CHARGES = ("barcode_sheet", "carton_price", "transport", "other", "bank", "insurance", "coo")
+COST_INPUTS = COST_CHARGES + ("realization_rate",)
+# Spread over the container by pieces.
+COST_OVERHEADS = ("transport", "other", "bank", "insurance", "coo")
+
+
+def _fin(x, default=0.0) -> float:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
+def costing_inputs(saved, params) -> dict:
+    """The figures an invoice is costed with: what the invoice keeps, and for
+    anything it has not been given, the price list's dashboard (barcode,
+    carton, transport, other — per container) or nothing.
+
+    The realisation rate is the invoice's own. Until it is entered the sales
+    value is worked at the dashboard's current exchange rate, and
+    `realization_set` says so."""
+    saved = {k: v for k, v in (saved or {}).items() if v is not None}
+    defaults = {
+        "barcode_sheet": params.barcode_sheet, "carton_price": params.carton_price,
+        "transport": params.transport_fcl, "other": params.other_fcl,
+        "bank": 0.0, "insurance": 0.0, "coo": 0.0,
+    }
+    out = {k: max(0.0, _fin(saved.get(k, defaults[k]))) for k in COST_CHARGES}
+    real = _fin(saved.get("realization_rate"), 0.0)
+    out["realization_set"] = real > 0
+    out["realization_rate"] = real if real > 0 else max(0.0, _fin(params.real_rate))
+    out["saved"] = {k: saved[k] for k in COST_INPUTS if k in saved}
+    return out
+
+
+def invoice_costing(inv, items_by_id, inputs, commission=None, rank=None, suppliers_by_id=None) -> dict:
+    """Every line of `inv` costed against `inputs` (costing_inputs), with the
+    totals and a supplier-wise summary. `rank` is the item sequence's sort key
+    (options.item_rank), which is what puts the lines in commercial-invoice
+    order; `commission` is supplier id → %."""
+    commission = commission or {}
+    suppliers_by_id = suppliers_by_id or {}
+    rate = _fin(inputs.get("realization_rate"))
+
+    lines = [(i, l, items_by_id.get(l.item_id)) for i, l in enumerate(inv.lines or [])]
+    lines = [x for x in lines if x[2] is not None]
+
+    def order(x):
+        i, _, it = x
+        try:
+            return (0, rank(it), i) if rank else (0, (), i)
+        except Exception:                       # an item the sequence cannot place
+            return (1, (), i)
+    lines.sort(key=order)
+
+    base = []
+    for _, l, it in lines:
+        boxes = int(l.boxes or 0)
+        pieces = boxes * int(it.packing or 0)
+        prices = prices_of(it, l)
+        d = derive_line(it, pieces, 0.0, l)
+        sid = l.supplier_id or it.supplier_id
+        base.append({
+            "line_id": l.id, "item_id": it.id, "supplier_id": sid,
+            "supplier": getattr(suppliers_by_id.get(sid), "name", "") or "",
+            "supplier_code": getattr(suppliers_by_id.get(sid), "code", "") or "",
+            "gd": it.gd or "", "code": it.code or "",
+            "pieces": pieces, "boxes": boxes,
+            "purchase_rate": (prices["unit_value"] / 100 if (prices["value_mode"] or "piece") == "100"
+                              else prices["unit_value"]),
+            "purchase": purchase_inr(it, pieces, prices),
+            "fob_rate": (prices["unit_fob100"] / 100 if (prices["fob_mode"] or "100") == "100"
+                         else prices["unit_fob100"]),
+            "usd": fob_usd(it, pieces, prices),
+            "sheets": int(d["sheets"]),
+            # No labels-per-sheet on the item: its barcode cost cannot be worked out.
+            "no_sheets": bool(pieces) and not int(it.type_up or 0),
+            "commission_pct": float(commission.get(sid, 0.0) or 0.0),
+        })
+
+    container_pcs = sum(r["pieces"] for r in base)
+    rows = []
+    for r in base:
+        share = (r["pieces"] / container_pcs) if container_pcs else 0.0
+        row = dict(r)
+        row["barcode"] = r["sheets"] * inputs["barcode_sheet"]
+        row["carton"] = r["boxes"] * inputs["carton_price"]
+        for k in COST_OVERHEADS:
+            row[k] = inputs[k] * share
+        row["commission"] = r["purchase"] * r["commission_pct"] / 100
+        row["total_cost"] = (row["purchase"] + row["barcode"] + row["carton"]
+                             + sum(row[k] for k in COST_OVERHEADS) + row["commission"])
+        row["sales"] = r["usd"] * rate
+        row["profit"] = row["sales"] - row["total_cost"]
+        row["profit_pct"] = (row["profit"] * 100 / row["purchase"]) if row["purchase"] else 0.0
+        rows.append({k: (v if not isinstance(v, float) or math.isfinite(v) else 0.0) for k, v in row.items()})
+
+    return {
+        "rows": rows,
+        "totals": costing_totals(rows),
+        "suppliers": costing_by_supplier(rows),
+        "container": {"pieces": container_pcs, "boxes": sum(r["boxes"] for r in rows),
+                      "sheets": sum(r["sheets"] for r in rows), "lines": len(rows)},
+    }
+
+
+COSTING_SUMS = ("pieces", "boxes", "sheets", "purchase", "usd", "barcode", "carton", *COST_OVERHEADS,
+                "commission", "total_cost", "sales", "profit")
+
+
+def costing_totals(rows) -> dict:
+    """The Total row: every column summed, profit % worked on the summed
+    purchase value (an average of the lines' percentages would weigh a small
+    line like a large one)."""
+    t = {k: sum(r[k] for r in rows) for k in COSTING_SUMS}
+    t["profit_pct"] = (t["profit"] * 100 / t["purchase"]) if t["purchase"] else 0.0
+    return t
+
+
+def costing_by_supplier(rows) -> list:
+    """The same totals per supplier, in the order the suppliers first appear."""
+    out: dict = {}
+    for r in rows:
+        out.setdefault(r["supplier_id"], {"supplier_id": r["supplier_id"], "supplier": r["supplier"],
+                                          "supplier_code": r["supplier_code"], "rows": []})["rows"].append(r)
+    return [{**{k: v for k, v in s.items() if k != "rows"}, "lines": len(s["rows"]), **costing_totals(s["rows"])}
+            for s in out.values()]
+
+
+COSTING_REPORT_FORMULAS = [
+    ["Purchase value (₹)", "Purchase rate × total pieces"],
+    ["Barcode cost (₹)", "Barcode sheets the line uses × ₹ per sheet"],
+    ["Carton cost (₹)", "Boxes × ₹ per carton"],
+    ["Transport, Other / FCL, Bank, Tata AIG, COO (₹)", "( Container's charge ÷ container's pieces ) × the line's pieces"],
+    ["Commission (₹)", "Purchase value × the supplier's % (Setup → Additional settings)"],
+    ["Total cost (₹)", "Purchase + barcode + carton + the five shared charges + commission"],
+    ["Sales value (₹)", "The line's FOB value $ × the invoice's realisation rate"],
+    ["Profit (₹)", "Sales value − total cost"],
+    ["Profit %", "Profit ÷ purchase value × 100"],
+]
+
+
+# ============================================================================
+# Other Reports → Price list (V-7.11.0) — what one piece is estimated to cost
+# ============================================================================
+# The container's charges are spread over a standard container of the item:
+# its boxes per container (Setup → Items) times its pieces per box. Mirrored
+# for live typing in frontend/src/lib/priceCosting.js — keep the two in step
+# (backend/tests/test_v7110.py and scripts/test-unit.mjs check the same case).
+
+def boxes_per_container(item) -> tuple:
+    """(boxes, where from): the item's own figure, else what the box's volume
+    gives (CONTAINER_M3 ÷ m³ per box), else nothing."""
+    own = int(getattr(item, "boxes_per_container", 0) or 0)
+    if own > 0:
+        return own, "item"
+    est = boxes_per_fcl(item)
+    return (est, "volume") if est else (0, "none")
+
+
+def sheets_per_box(item) -> float:
+    """Barcode sheets one box uses: its stickers, allowance included, over the
+    labels a sheet carries."""
+    type_up = int(getattr(item, "type_up", 0) or 0)
+    if not type_up:
+        return 0.0
+    return stickers_per_box(item) * float(getattr(item, "label_spoilage", 1.0) or 1.0) / type_up
+
+
+def piece_cost(purchase_pc, item, params, commission_pct=0.0) -> dict:
+    """The estimated cost of one piece, ₹: purchase plus its share of the
+    barcodes, the carton, the transport, the other charges and the commission."""
+    purchase_pc = _fin(purchase_pc)
+    packing = int(getattr(item, "packing", 0) or 0)
+    bpc, src = boxes_per_container(item)
+    container_pcs = bpc * packing
+    out = {
+        "purchase": purchase_pc,
+        "barcode": (sheets_per_box(item) * _fin(params.barcode_sheet) / packing) if packing else 0.0,
+        "carton": (_fin(params.carton_price) / packing) if packing else 0.0,
+        "transport": (_fin(params.transport_fcl) / container_pcs) if container_pcs else 0.0,
+        "other": (_fin(params.other_fcl) / container_pcs) if container_pcs else 0.0,
+        "commission": purchase_pc * _fin(commission_pct) / 100,
+        "boxes_per_container": bpc, "bpc_from": src, "container_pcs": container_pcs,
+    }
+    out["cost"] = out["purchase"] + out["barcode"] + out["carton"] + out["transport"] + out["other"] + out["commission"]
+    return out
+
+
+def price_estimate(purchase_pc, item, params, commission_pct=0.0, margin_pct=0.0, final_fob_pc=None) -> dict:
+    """The FOB a piece should sell at — cost plus the margin, at the quoted
+    rate — and, given the FOB actually settled on, the profit it really makes
+    at today's rate. Both FOBs are $ per piece."""
+    c = piece_cost(purchase_pc, item, params, commission_pct)
+    quoted, current = _fin(params.ex_rate), _fin(params.real_rate)
+    c["fob_calc"] = (c["cost"] * (1 + _fin(margin_pct) / 100) / quoted) if quoted else 0.0
+    c["actual_pct"] = (((_fin(final_fob_pc) * current - c["cost"]) * 100 / c["cost"])
+                       if final_fob_pc is not None and c["cost"] else None)
+    return c

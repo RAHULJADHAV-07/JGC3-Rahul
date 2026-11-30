@@ -44,10 +44,10 @@ function crudHooks(key, resource, extraInvalidate = []) {
    that drift apart. */
 const LEDGER = ["dashboard", "badges", "po-list", "po-lines", "invoices", "item-detail", "balance",
   "supply-details", "order-lines", "master-2a", "master-7a", "price-drift", "pending-for-item",
-  "alloc-preview", "open-orders", "supplier-refs", "prices-reach"];
+  "alloc-preview", "open-orders", "supplier-refs", "prices-reach", "invoice-costing", "invoice-costing-preview"];
 
 // Masters — mutations also refresh dependent computed views.
-const DERIVED = [...LEDGER, "item-groups", "items-grouped", "derive", "cost-preview"];
+const DERIVED = [...LEDGER, "item-groups", "items-grouped", "derive", "prices-costing"];
 
 export const {
   useList: useSuppliers, useCreate: useCreateSupplier,
@@ -302,6 +302,13 @@ export function useOptionMutations() {
     saveGroups: useMutation({ mutationFn: (ranges) => api.options.saveGroups(ranges), onSuccess: resequence, ...loud }),
     // Read by every paper and every line's Bundle / Carton tag.
     savePackRules: useMutation({ mutationFn: (rules) => api.options.savePackRules(rules), onSuccess: invalidate, ...loud }),
+    // The commission board feeds every costing and the price list (V-7.11.0).
+    saveCommission: useMutation({
+      mutationFn: (rows) => api.options.saveCommission(rows),
+      onSuccess: () => ["options", "invoice-costing", "invoice-costing-preview", "prices-costing"]
+        .forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
+      ...loud,
+    }),
   };
 }
 
@@ -347,52 +354,62 @@ export function useUserMutations() {
   };
 }
 
-// Costing — every row arrives with its worked-out `computed` block, and the
-// shared parameters feed those figures, so saving them refreshes the rows.
-export const useCosting = () => useQuery({ queryKey: ["costing"], queryFn: api.costing.list });
-export const useCostParams = () => useQuery({ queryKey: ["cost-params"], queryFn: api.costing.params });
-export const useCostFormulas = () => useQuery({ queryKey: ["cost-formulas"], queryFn: api.costing.formulas, staleTime: Infinity });
-
-/* The live working behind the costing screen. `rows` is
-   [{ item_id, price_new }]; disabled while empty so an untouched sheet makes
-   no request. The arithmetic is the API's, never the browser's. */
-export const useCostPreview = (rows) =>
-  useQuery({
-    queryKey: ["cost-preview", rows],
-    queryFn: () => api.costing.preview(rows),
-    enabled: Array.isArray(rows) && rows.length > 0,
-    placeholderData: (prev) => prev,
-  });
-
-export function useSaveCosting() {
+/* ---- Costing (V-7.11.0) ----------------------------------------------------
+   Post Shipment → Costing: one invoice's costing, worked out by the API at the
+   figures saved on it — or, while they are being typed, at those (the
+   preview). The price list's dashboard (`cost-params`) feeds both, so saving
+   it reads them again. */
+const COSTING_KEYS = ["cost-params", "invoice-costing", "invoice-costing-preview", "prices-costing"];
+export const useCostParams = (enabled = true) =>
+  useQuery({ queryKey: ["cost-params"], queryFn: api.costing.params, enabled, ...LIVE });
+export function useSaveCostParams() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: api.costing.upsert,
+    mutationFn: api.costing.saveParams,
     ...loud,
-    onSuccess: () => ["costing", "cost-preview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
+    onSuccess: (data) => {
+      qc.setQueryData(["cost-params"], data);
+      COSTING_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    },
   });
 }
-
-export function useCostingMutations() {
+export const useInvoiceCosting = (iid, enabled = true) =>
+  useQuery({ queryKey: ["invoice-costing", iid], queryFn: () => api.costing.invoice(iid), enabled: !!iid && enabled, ...LIVE });
+export const useInvoiceCostPreview = (iid, body) =>
+  useQuery({
+    queryKey: ["invoice-costing-preview", iid, body],
+    queryFn: () => api.costing.previewInvoice(iid, body),
+    enabled: !!iid && !!body,
+    placeholderData: keepPreviousData,
+  });
+export const useInvoiceCostFormulas = (enabled = true) =>
+  useQuery({ queryKey: ["invoice-cost-formulas"], queryFn: api.costing.invoiceFormulas, staleTime: Infinity, enabled });
+export function useSaveInvoiceCosting() {
   const qc = useQueryClient();
-  const invalidate = () => ["costing", "cost-params"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-  return {
-    create: useMutation({ mutationFn: api.costing.create, onSuccess: invalidate, ...loud }),
-    update: useMutation({ mutationFn: ({ id, body }) => api.costing.update(id, body), onSuccess: invalidate, ...loud }),
-    remove: useMutation({ mutationFn: (id) => api.costing.remove(id), onSuccess: invalidate, ...loud }),
-    saveParams: useMutation({ mutationFn: api.costing.saveParams, onSuccess: invalidate, ...loud }),
-  };
+  return useMutation({
+    mutationFn: ({ iid, body }) => api.costing.saveInvoice(iid, body),
+    ...loud,
+    onSuccess: (data, { iid }) => {
+      qc.setQueryData(["invoice-costing", iid], data);
+      qc.invalidateQueries({ queryKey: ["invoice-costing-preview", iid] });
+    },
+  });
 }
 
 /* ---- Price list (Other Reports) ------------------------------------------
    A supplier save moves the item master, so everything drawn from it is read
    again — the same as an item edit in Setup. A buyer save only changes what
    new orders for that buyer are placed at. */
-const PRICE_KEYS = ["prices-supplier", "prices-buyer", "prices-history", "prices-revisions", "supplier-refs", "prices-reach"];
+const PRICE_KEYS = ["prices-supplier", "prices-buyer", "prices-history", "prices-revisions", "supplier-refs", "prices-reach", "prices-costing"];
 export const useSupplierPrices = (enabled = true) =>
   useQuery({ queryKey: ["prices-supplier"], queryFn: api.prices.supplier, enabled, ...LIVE });
 export const useBuyerPrices = (bid, on) =>
   useQuery({ queryKey: ["prices-buyer", bid, on || ""], queryFn: () => api.prices.buyer(bid, on), enabled: !!bid, placeholderData: keepPreviousData, ...LIVE });
+/* The unified price list (V-7.11.0): every item as one buyer's price is costed
+   from — the purchase price and FOB in force, boxes per container, barcode
+   sheets a box, the supplier's commission and the margin last used. */
+export const usePriceCosting = (bid) =>
+  useQuery({ queryKey: ["prices-costing", bid], queryFn: () => api.prices.costing(bid), enabled: !!bid, placeholderData: keepPreviousData, ...LIVE });
 export const usePriceHistory = (iid, params) =>
   useQuery({ queryKey: ["prices-history", iid, params || {}], queryFn: () => api.prices.history(iid, params), enabled: !!iid });
 export const usePriceRevisions = (params, enabled = true) =>
@@ -416,6 +433,8 @@ export function usePriceMutations() {
     saveSupplier: useMutation({ mutationFn: (b) => api.prices.saveSupplier(b), onSuccess: refresh(true) }),
     // Applied to orders already placed, a buyer's prices move the order book too.
     saveBuyer: useMutation({ mutationFn: ({ bid, body }) => api.prices.saveBuyer(bid, body), onSuccess: refresh(true) }),
+    // Purchase price, final FOB and margin in one save (V-7.11.0).
+    saveUnified: useMutation({ mutationFn: ({ bid, body }) => api.prices.saveUnified(bid, body), onSuccess: refresh(true) }),
     // Going back can move the master too (a supplier revision), so read all of it again.
     withdraw: useMutation({ mutationFn: (rid) => api.prices.withdraw(rid), ...loud, onSuccess: refresh(true) }),
     reinstate: useMutation({ mutationFn: (rid) => api.prices.reinstate(rid), ...loud, onSuccess: refresh(true) }),

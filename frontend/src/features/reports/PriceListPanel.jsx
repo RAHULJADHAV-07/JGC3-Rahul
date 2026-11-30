@@ -1,33 +1,42 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Tags, Truck, Users, History, RotateCcw, Check, CalendarDays, AlertTriangle, Undo2, Percent, ListChecks, X, RefreshCw,
+  Tags, Users, History, RotateCcw, Check, CalendarDays, AlertTriangle, Undo2, Percent, ListChecks, X, RefreshCw,
+  Sliders, Calculator,
 } from "lucide-react";
 import {
   Card, CardHead, Btn, Seg, Mono, Pill, DataTable, Input, NumberInput, Select, Note, Modal, Spinner,
-  ErrorState, SearchInput, Field, IconBtn, errorText,
+  ErrorState, SearchInput, Field, IconBtn, errorText, FormulaHelp,
 } from "../../components/ui/index.jsx";
 import DownloadMenu from "../../components/ui/DownloadMenu.jsx";
 import {
-  useItems, useSuppliers, useBuyers, useSupplierPrices, useBuyerPrices, usePriceHistory,
-  usePriceRevisions, usePriceMutations, usePriceReach,
+  useSuppliers, useBuyers, usePriceHistory, usePriceRevisions, usePriceMutations, usePriceReach,
+  usePriceCosting, useCostParams, useSaveCostParams,
 } from "../../api/hooks.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { useDebounced } from "../../lib/useDebounced.js";
 import { dmyNum, num, todayISO } from "../../lib/format.js";
 import { downloadGridExcel, downloadGridPDF, downloadGridWord } from "../../lib/download.js";
 import { setLeaveGuard, clearLeaveGuard, guardedLeave } from "../../lib/leaveGuard.js";
-import { markedUp, basisLabel, localToday, figure, sameFig } from "../../lib/prices.js";
-import { UNIT_MODES } from "../../lib/constants.js";
+import { basisLabel, localToday, figure, sameFig } from "../../lib/prices.js";
+import { priceEstimate, perPiece, inBasis, pctChange, suspect, SUSPECT_PCT } from "../../lib/priceCosting.js";
 
-/* Other Reports → Price list (V-7.9.0).
+/* Other Reports → Price list — one list for one buyer (V-7.11.0).
 
-   Suppliers — every item's purchase price, FOB and basis, the figure in force
-   printed over each box and the new one typed in it. One date at the head says
-   when the new figures hold from: a price agreed in April may only reach the
-   office in June, so that is the office's to say, not the computer's.
+   The supplier price list and the buyer price list used to be two lists. They
+   are one now, read for the buyer picked at the head: every item with the
+   supplier's purchase price in force printed over the box the new one is typed
+   in, how far the new one moves (a large move is flagged — usually a typing
+   slip), what a piece is estimated to cost on top of it (barcodes, carton,
+   transport, commission, other charges — spread over the item's standard
+   container), the margin wanted, the FOB that comes to at the quoted rate, the
+   final FOB typed to two places as the invoice takes it, and the profit that
+   final FOB really leaves at the current rate.
 
-   Buyers — the same list, priced for one buyer: a margin over the supplier's
-   price (both the ₹ price and the FOB move by it), or figures typed for a line.
+   The dashboard above the list holds the charges and the two exchange rates.
+   One date at the head says when the new figures hold from: a price agreed in
+   April may only reach the office in June, so that is the office's to say, not
+   the computer's. A save writes the new purchase price to the supplier list,
+   the final FOB to this buyer's list, and the margin beside it.
 
    An order is placed at the prices in force on its own date. Orders already
    placed from the date a save holds from, and still open, take the new prices
@@ -104,18 +113,6 @@ function OldNew({ old, value, onChange, placeholder, width = 112, disabled, chan
   );
 }
 
-function OldNewBasis({ old, value, onChange, disabled, changed }) {
-  return (
-    <span className="pl-cell">
-      <span className="pl-old">{basisLabel(old)}</span>
-      <Select className={`input-sm pl-sel${changed ? " filled" : ""}`} style={{ width: 120 }} value={value} disabled={disabled}
-        onChange={(e) => onChange(e.target.value)} aria-label="Basis">
-        {UNIT_MODES.map((m) => <option key={m.value} value={m.value}>{basisLabel(m.value)}</option>)}
-      </Select>
-    </span>
-  );
-}
-
 const fromCell = (effective, setAt, setBy, none = "as in the item master") => (
   <span className="pl-from">
     {effective ? <b>{dmyNum(effective)}</b> : <span style={{ color: "var(--faint)" }}>{none}</span>}
@@ -174,10 +171,15 @@ function SaveBar({ day, setDay, note, setNote, count, hidden, saving, canEdit, o
    "apply" tick. The tick starts empty and clears itself whenever the orders
    reached change (another date, other items): a confirmation is for the
    orders it was given against, never carried over. */
-function useReach({ day, itemIds, buyerId, canEdit }) {
-  const body = useMemo(() => (canEdit && day && itemIds.length
-    ? { effective: day, item_ids: [...itemIds].sort(), ...(buyerId ? { buyer_id: buyerId } : {}) } : null),
-  [canEdit, day, itemIds.join("|"), buyerId]); // eslint-disable-line react-hooks/exhaustive-deps
+function useReach({ day, itemIds, supplierItemIds = [], buyerId, canEdit }) {
+  /* A new FOB (`itemIds`) reaches this buyer's open orders; a new purchase
+     price (`supplierItemIds`) every buyer's. */
+  const body = useMemo(() => (canEdit && day && (itemIds.length || supplierItemIds.length)
+    ? {
+      effective: day, item_ids: [...itemIds].sort(), supplier_item_ids: [...supplierItemIds].sort(),
+      ...(buyerId ? { buyer_id: buyerId } : {}),
+    } : null),
+  [canEdit, day, itemIds.join("|"), supplierItemIds.join("|"), buyerId]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = usePriceReach(body);
   const [apply, setApplyNow] = useState(false);
   const pos = body ? q.data?.pos || [] : [];
@@ -234,7 +236,8 @@ function ApplyToOrders({ day, itemIds, reach, canEdit }) {
 }
 
 /* ---- History of one item on one list ------------------------------------- */
-export function HistoryModal({ item, scope, buyerId, canEdit, onClose, supCode }) {
+export function HistoryModal({ item, scope: scope0, buyerId, canEdit, onClose, supCode, switchable = false }) {
+  const [scope, setScope] = useState(scope0);
   const params = scope === "buyer" ? { scope, buyer_id: buyerId } : undefined;
   const hq = usePriceHistory(item.id, params);
   const { restore } = usePriceMutations();
@@ -253,6 +256,11 @@ export function HistoryModal({ item, scope, buyerId, canEdit, onClose, supCode }
   };
   return (
     <Modal title={`Price history · ${item.gd || item.code}`} icon={History} onClose={onClose}>
+      {switchable && (
+        <div style={{ marginBottom: 10 }}>
+          <Seg options={[["supplier", "Purchase price"], ["buyer", "This buyer's FOB"]]} value={scope} onChange={setScope} />
+        </div>
+      )}
       <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 12px" }}>
         {descLine(item.description)} · {supCode(item.supplier_id)}{scope === "buyer" ? " · this buyer's list" : " · supplier list"}.
         Newest first. Going back to an earlier price withdraws the ones after it — they stay here, and can be put back from
@@ -301,7 +309,8 @@ export function HistoryModal({ item, scope, buyerId, canEdit, onClose, supCode }
 }
 
 /* ---- Every save of a list -------------------------------------------------- */
-function RevisionsModal({ scope, buyerId, canEdit, onClose }) {
+function RevisionsModal({ scope: scope0, buyerId, canEdit, onClose, switchable = false }) {
+  const [scope, setScope] = useState(scope0);
   const rq = usePriceRevisions(scope === "buyer" ? { scope, buyer_id: buyerId } : { scope });
   const { withdraw, reinstate } = usePriceMutations();
   const toast = useToast();
@@ -312,6 +321,11 @@ function RevisionsModal({ scope, buyerId, canEdit, onClose }) {
   const word = { live: "In the history", partly: "Partly gone back on", withdrawn: "Withdrawn" };
   return (
     <Modal title={scope === "buyer" ? "Price changes · this buyer" : "Price changes · suppliers"} icon={ListChecks} onClose={onClose}>
+      {switchable && (
+        <div style={{ marginBottom: 10 }}>
+          <Seg options={[["supplier", "Purchase prices"], ["buyer", "This buyer's FOB"]]} value={scope} onChange={setScope} />
+        </div>
+      )}
       <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 12px" }}>
         Every save, newest first. Withdraw one to go back to the prices before it — say January's after March's — and
         reinstate it to keep March's again. Orders and invoices already raised never move either way.
@@ -366,359 +380,336 @@ function RevisionsModal({ scope, buyerId, canEdit, onClose }) {
 }
 
 /* ---- The filters ---------------------------------------------------------- */
-function useFiltered(items, sup, q) {
+function useFiltered(rows, sup, q, itemOf) {
   const dq = useDebounced(q, 150);
   return useMemo(() => {
     const s = dq.trim().toLowerCase();
-    return items.filter((it) => (!sup || it.supplier_id === sup)
-      && (!s || `${it.gd} ${it.code} ${it.description} ${it.hsn} ${it.oswin} ${it.gl}`.toLowerCase().includes(s)));
-  }, [items, sup, dq]);
+    return rows.filter((r) => {
+      if (sup && r.supplier_id !== sup) return false;
+      if (!s) return true;
+      const it = itemOf(r.item_id) || {};
+      return `${r.gd} ${r.code} ${it.description || ""} ${it.oswin || ""} ${it.gl || ""}`.toLowerCase().includes(s);
+    });
+  }, [rows, sup, dq]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/* ---- The dashboard: the charges a piece is costed with, and the rates ----- */
+const DASH = [
+  ["barcode_sheet", "Barcode cost", "₹ / sheet"],
+  ["carton_price", "Carton cost", "₹ / box"],
+  ["transport_fcl", "Transportation", "₹ / container"],
+  ["other_fcl", "Other charges (CHA etc.)", "₹ / container"],
+  ["ex_rate", "Quoted exchange rate", "₹ / $ — buffer included", true],
+  ["real_rate", "Current exchange rate", "₹ / $ — the market today", true],
+];
+const dashNumbers = (d) => Object.fromEntries(DASH.map(([k]) => [k, Number(d?.[k]) || 0]));
+
+function Dashboard({ saved, draft, setDraft, canEdit }) {
+  const save = useSaveCostParams();
+  const toast = useToast();
+  const shown = draft || saved || {};
+  const dirty = !!draft && DASH.some(([k]) => Number(draft[k]) !== Number(saved?.[k]));
+  return (
+    <Card pad>
+      <div className="row wrap" style={{ justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div className="card-title"><Sliders size={15} style={{ color: "var(--teal)" }} />Dashboard — what a piece is costed with</div>
+        {dirty && canEdit && (
+          <div className="row" style={{ gap: 8 }}>
+            <Btn variant="ghost" size="sm" onClick={() => setDraft(null)}>Discard</Btn>
+            <Btn size="sm" icon={Check} disabled={save.isPending}
+              onClick={() => save.mutate(dashNumbers(shown), { onSuccess: () => { setDraft(null); toast("Dashboard saved — every estimate is worked at it"); } })}>
+              {save.isPending ? "Saving…" : "Save dashboard"}
+            </Btn>
+          </div>
+        )}
+      </div>
+      <div className="pc-dash">
+        {DASH.map(([k, label, unit, rate]) => (
+          <Field key={k} label={`${label} (${unit})`}>
+            <span className={rate ? "pc-rates" : undefined} style={{ display: "block" }}>
+              <NumberInput decimal className="input-sm num-in" value={shown[k] ?? ""} disabled={!canEdit} aria-label={label}
+                onChange={(v) => setDraft({ ...shown, [k]: v })} />
+            </span>
+          </Field>
+        ))}
+      </div>
+      {dirty && <div className="pl-status">The estimates below already follow these figures — save them to keep them.</div>}
+    </Card>
+  );
+}
+
+const rs4 = (v) => `₹${num(v, 4)}`;
+const pctTxt = (v, d = 1) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${num(Math.abs(v), d)}%`);
+const toneOf = (v) => (v == null ? "" : v >= 0 ? "green" : "amber");
+/* An FOB as the invoice takes it: two places, typed no further. */
+const twoDp = (v) => String(v).replace(/^(\d*\.\d{2})\d+$/, "$1");
+
+const PRICE_FORMULAS = [
+  ["Price difference %", "( New purchase price − current ) ÷ current × 100 — a move of " + SUSPECT_PCT + " % or more is flagged to check"],
+  ["Barcode / pc", "Barcode sheets a box uses × ₹ per sheet ÷ pieces per box"],
+  ["Carton / pc", "₹ per carton ÷ pieces per box"],
+  ["Transport / pc", "Transport ₹ per container ÷ ( boxes per container × pieces per box )"],
+  ["Other / pc", "Other ₹ per container ÷ ( boxes per container × pieces per box )"],
+  ["Commission / pc", "Purchase price × the supplier's % (Setup → Additional settings → Supplier commission)"],
+  ["Cost / pc", "Purchase + barcode + carton + transport + other + commission"],
+  ["Calculated FOB $", "Cost × ( 1 + margin % ) ÷ quoted exchange rate"],
+  ["Final FOB $", "Typed, two places — what the invoice takes"],
+  ["Actual profit %", "( Final FOB × current exchange rate − cost ) ÷ cost × 100"],
+];
+
 /* ============================================================================
-   Suppliers
+   The list
    ========================================================================== */
-function SupplierPrices({ canEdit, sup, q }) {
-  const items = useItems().data || [];
+function UnifiedPrices({ canEdit, sup, q, buyerId }) {
   const suppliers = useSuppliers().data || [];
-  const meta = useSupplierPrices();
-  const { saveSupplier } = usePriceMutations();
+  const buyers = useBuyers().data || [];
+  const pq = usePriceCosting(buyerId);
+  const paramsQ = useCostParams();
+  const { saveUnified } = usePriceMutations();
   const toast = useToast();
   const [day, setDay] = useState("");
   const [note, setNote] = useState("");
   const [yourRef, setYourRef] = useState("");
-  const [draft, setDraft] = useState({});
+  const [draft, setDraft] = useState({});        // item id → { uv, fob, margin } as typed
+  const [dash, setDash] = useState(null);         // the dashboard as typed, unsaved
+  const [marginAll, setMarginAll] = useState("");
   const [hist, setHist] = useState(null);
   const [revs, setRevs] = useState(false);
   const [err, setErr] = useState("");
 
-  const supCode = (id) => suppliers.find((s) => s.id === id)?.code || "—";
-  const metaOf = useMemo(() => Object.fromEntries((meta.data?.rows || []).map((r) => [r.item_id, r])), [meta.data]);
-  const shown = useFiltered(items, sup, q);
+  const sups = useMemo(() => Object.fromEntries(suppliers.map((x) => [x.id, x])), [suppliers]);
+  const supCode = (id) => sups[id]?.code || "—";
+  const rows = pq.data?.rows || [];
+  const params = dash ? dashNumbers(dash) : (paramsQ.data || pq.data?.params || {});
+  const itemOf = useMemo(() => {
+    const m = Object.fromEntries(rows.map((r) => [r.item_id, r]));
+    return (id) => m[id];
+  }, [rows]);
+  const shown = useFiltered(rows, sup, q, itemOf);
 
-  const change = (it) => {
-    const d = draft[it.id];
+  /* What one row says now — the figures typed over the ones in force — and
+     what that costs. */
+  const work = (r) => {
+    const d = draft[r.item_id] || {};
+    const uvNew = figure(d.uv);
+    const uv = uvNew ?? (Number(r.unit_value) || 0);
+    const marginTyped = d.margin !== undefined;
+    const margin = marginTyped ? figure(d.margin) : r.margin_pct;
+    const fobNew = figure(d.fob);
+    const fob = fobNew ?? (Number(r.unit_fob100) || 0);
+    const est = priceEstimate(perPiece(uv, r.value_mode), r, params, {
+      margin: margin ?? 0, finalFobPc: perPiece(fob, r.fob_mode),
+    });
+    return {
+      uvNew, uv, diff: uvNew != null ? pctChange(r.unit_value, uvNew) : null,
+      margin, marginTyped, fobNew, fob, est, calcFob: inBasis(est.fob_calc, r.fob_mode),
+    };
+  };
+  const change = (r) => {
+    const d = draft[r.item_id];
     if (!d) return null;
     const out = {};
-    const uv = figure(d.unit_value);
-    const uf = figure(d.unit_fob100);
-    if (uv != null && !sameFig(uv, it.unit_value)) out.unit_value = uv;
-    if (uf != null && !sameFig(uf, it.unit_fob100)) out.unit_fob100 = uf;
-    if (d.value_mode && d.value_mode !== (it.value_mode || "piece")) out.value_mode = d.value_mode;
-    if (d.fob_mode && d.fob_mode !== (it.fob_mode || "100")) out.fob_mode = d.fob_mode;
+    const uv = figure(d.uv);
+    if (uv != null && !sameFig(uv, r.unit_value)) out.unit_value = uv;
+    const fob = figure(d.fob);
+    if (fob != null && !sameFig(fob, r.unit_fob100)) out.unit_fob100 = fob;
+    if (d.margin !== undefined) {
+      const m = figure(d.margin);
+      if (String(d.margin).trim() === "" && r.margin_pct != null) out.clear_margin = true;
+      else if (m != null && (r.margin_pct == null || !sameFig(m, r.margin_pct))) out.margin_pct = m;
+    }
     return Object.keys(out).length ? out : null;
   };
-  const changes = useMemo(() => items.map((it) => [it, change(it)]).filter(([, c]) => c), [items, draft]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownIds = useMemo(() => new Set(shown.map((i) => i.id)), [shown]);
-  const hiddenCount = changes.filter(([it]) => !shownIds.has(it.id)).length;
-  const behind = changes.filter(([it]) => day && it.price_from && day < it.price_from);
+  const changes = useMemo(() => rows.map((r) => [r, change(r)]).filter(([, c]) => c), [rows, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownIds = useMemo(() => new Set(shown.map((r) => r.item_id)), [shown]);
+  const hiddenCount = changes.filter(([r]) => !shownIds.has(r.item_id)).length;
+  const supIds = changes.filter(([, c]) => c.unit_value != null).map(([r]) => r.item_id);
+  const fobIds = changes.filter(([, c]) => c.unit_fob100 != null).map(([r]) => r.item_id);
+  const behind = changes.filter(([r, c]) => c.unit_value != null && day && r.price_from && day < r.price_from);
+  const suspects = changes.filter(([r, c]) => c.unit_value != null && suspect(pctChange(r.unit_value, c.unit_value)));
 
   const set = (id, k, v) => setDraft((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
   const discard = () => { setDraft({}); setErr(""); };
-  /* The open orders this change reaches, and the tick that confirms they take
-     it (V-7.10.2). */
-  const reach = useReach({ day, itemIds: changes.map(([it]) => it.id), canEdit });
+  const reach = useReach({ day, itemIds: fobIds, supplierItemIds: supIds, buyerId, canEdit });
   const save = async (apply = reach.apply) => {
     setErr("");
-    const res = await saveSupplier.mutateAsync({
-      effective: day, note, your_ref: yourRef, apply_to_orders: !!apply,
-      rows: changes.map(([it, c]) => ({ item_id: it.id, ...c })),
-    });
-    setDraft({});
-    setYourRef("");
-    toast(res.changed
-      ? `Prices saved — ${res.changed} item${res.changed === 1 ? "" : "s"}, holding from ${dmyNum(day)}${repricedText(res)}`
-      : "Nothing to save — those were already the prices on that day");
-    return res;
-  };
-  const onSave = () => save().catch((e) => setErr(errorText(e).text));
-  const onSaveKeep = () => save(false).catch((e) => setErr(errorText(e).text));
-  const leave = useUnsaved({ count: changes.length, save, discard, canSave: !!day && !reach.blocked, what: "price",
-    blocked: reach.blocked && "Choose first whether the open orders take the new prices — the tick below the date, or “Save, orders unchanged”." });
-
-  const cols = [
-    { key: "gd", w: 104, label: "GD code", primary: true, render: (it) => <Mono>{it.gd || it.code}</Mono> },
-    { key: "desc", w: 220, label: "Description", render: (it) => <span className="pl-desc" title={it.description}>{descLine(it.description)}</span> },
-    ...(sup ? [] : [{ key: "sup", w: 84, label: "Supplier", render: (it) => <Pill>{supCode(it.supplier_id)}</Pill> }]),
-    { key: "hsn", w: 96, label: "HSN code", render: (it) => <Mono>{it.hsn || "—"}</Mono> },
-    { key: "vm", label: "Purchase basis", render: (it) => (
-      <OldNewBasis old={it.value_mode} value={draft[it.id]?.value_mode ?? (it.value_mode || "piece")} disabled={!canEdit}
-        changed={!!change(it)?.value_mode} onChange={(v) => set(it.id, "value_mode", v)} />) },
-    { key: "uv", label: "Purchase price ₹", align: "r", render: (it) => (
-      <OldNew old={<>old <b>{rs(it.unit_value)}</b></>} value={draft[it.id]?.unit_value ?? ""} placeholder="new ₹" disabled={!canEdit}
-        changed={change(it)?.unit_value != null} onChange={(v) => set(it.id, "unit_value", v)} />) },
-    { key: "fm", label: "FOB basis", render: (it) => (
-      <OldNewBasis old={it.fob_mode || "100"} value={draft[it.id]?.fob_mode ?? (it.fob_mode || "100")} disabled={!canEdit}
-        changed={!!change(it)?.fob_mode} onChange={(v) => set(it.id, "fob_mode", v)} />) },
-    { key: "uf", label: "FOB price $", align: "r", render: (it) => (
-      <OldNew old={<>old <b>{ds(it.unit_fob100)}</b></>} value={draft[it.id]?.unit_fob100 ?? ""} placeholder="new $" disabled={!canEdit}
-        changed={change(it)?.unit_fob100 != null} onChange={(v) => set(it.id, "unit_fob100", v)} />) },
-    { key: "from", w: 150, label: "Prices from", render: (it) => (
-      <>
-        {fromCell(it.price_from, it.price_set_at, metaOf[it.id]?.set_by)}
-        {day && it.price_from && day < it.price_from && change(it) && (
-          <span className="pl-warn">a later price is in force — this one holds until {dmyNum(it.price_from)}</span>
-        )}
-      </>
-    ) },
-    { key: "h", w: 52, label: "", render: (it) => (
-      <span className="row" style={{ gap: 2 }}>
-        <IconBtn bare icon={History} size={15} title="Price history" onClick={() => setHist(it)} />
-        {draft[it.id] && <IconBtn bare icon={Undo2} size={14} title="Undo this row" onClick={() => setDraft((p) => { const n = { ...p }; delete n[it.id]; return n; })} />}
-      </span>
-    ) },
-  ];
-
-  const supName = sup ? supCode(sup) : "All suppliers";
-  const exportCols = [
-    { h: "GD code", key: "gd", f: (it) => it.gd || it.code },
-    { h: "Code", key: "code", f: (it) => it.code },
-    { h: "Description", key: "description", f: (it) => descLine(it.description), w: 34 },
-    { h: "Supplier", key: "supplier", f: (it) => supCode(it.supplier_id) },
-    { h: "HSN code", key: "hsn", f: (it) => it.hsn || "" },
-    { h: "Purchase basis", key: "vm", f: (it) => basisLabel(it.value_mode) },
-    { h: "Purchase price ₹", key: "uv", t: "inr", v: (it) => it.unit_value },
-    { h: "FOB basis", key: "fm", f: (it) => basisLabel(it.fob_mode || "100") },
-    { h: "FOB price $", key: "uf", t: "usd4", v: (it) => it.unit_fob100 },
-    { h: "Prices from", key: "from", f: (it) => (it.price_from ? dmyNum(it.price_from) : "Item master") },
-  ];
-  const title = `Price list — suppliers · ${supName}`;
-  const opts = { title, subtitle: `${supName} · prices in force on ${dmyNum(localToday())}` };
-  const file = `Price_list_suppliers${sup ? `_${supCode(sup).replace(/[^A-Za-z0-9]+/g, "")}` : ""}_${todayISO()}`;
-
-  return (
-    <>
-      <SaveBar day={day} setDay={setDay} note={note} setNote={setNote} count={changes.length} hidden={hiddenCount}
-        saving={saveSupplier.isPending} canEdit={canEdit} onSave={onSave} onDiscard={discard} onRevisions={() => setRevs(true)}
-        blocked={changes.length ? reach.blocked : ""} onSaveKeep={reach.reached ? onSaveKeep : undefined}
-        extra={(
-          /* The supplier's own reference for these rates — printed as "Your Ref"
-             on every supplier PO dated from this day until the next change
-             that gives one (V-7.10.1). */
-          <Field label="Your Ref" hint="Printed on the supplier PO from this date on">
-            <Input className="input-sm" style={{ width: 280 }} value={yourRef} maxLength={300}
-              onChange={(e) => setYourRef(e.target.value)} disabled={!canEdit}
-              placeholder="e.g. Your E-mail Dt 06.02.2023" aria-label="Your Ref" />
-          </Field>
-        )} />
-      {err && <Note tone="amber" icon={AlertTriangle}>{err}</Note>}
-      {changes.length > 0 && (
-        <ApplyToOrders day={day} itemIds={changes.map(([it]) => it.id)} reach={reach} canEdit={canEdit} />
-      )}
-      {behind.length > 0 && (
-        <Note tone="amber" icon={CalendarDays}>
-          {behind.length} of the changed item{behind.length === 1 ? " has" : "s have"} a later price already in force. The figures typed
-          here go into the history for orders dated from {dmyNum(day)} until that later date; the item master keeps the later price.
-        </Note>
-      )}
-      <Card>
-        <CardHead icon={Truck} title={`Supplier prices · ${shown.length} item${shown.length === 1 ? "" : "s"}`}>
-          <DownloadMenu name="supplier price list" disabled={!shown.length}
-            onExcel={() => downloadGridExcel(file, "Supplier prices", exportCols, shown, opts)}
-            onPDF={() => downloadGridPDF(title, exportCols, shown, opts)}
-            onWord={() => downloadGridWord(file, title, exportCols, shown, opts)} />
-        </CardHead>
-        {!items.length ? <Spinner label="Reading the items…" />
-          : <DataTable serial columns={cols} rows={shown} rowKey={(it) => it.id} freeze={2} maxHeight={600}
-            empty="No item matches the filter." />}
-      </Card>
-      {hist && <HistoryModal item={hist} scope="supplier" canEdit={canEdit} supCode={supCode} onClose={() => setHist(null)} />}
-      {revs && <RevisionsModal scope="supplier" canEdit={canEdit} onClose={() => setRevs(false)} />}
-      {leave}
-    </>
-  );
-}
-
-/* ============================================================================
-   Buyers
-   ========================================================================== */
-function BuyerPrices({ canEdit, sup, q, buyerId }) {
-  const items = useItems().data || [];
-  const suppliers = useSuppliers().data || [];
-  const { saveBuyer } = usePriceMutations();
-  const toast = useToast();
-  const [day, setDay] = useState("");
-  const [note, setNote] = useState("");
-  const [margin, setMargin] = useState("");
-  const [draft, setDraft] = useState({});
-  const [hist, setHist] = useState(null);
-  const [revs, setRevs] = useState(false);
-  const [err, setErr] = useState("");
-  const bq = useBuyerPrices(buyerId, day || undefined);
-
-  const supCode = (id) => suppliers.find((s) => s.id === id)?.code || "—";
-  const byId = useMemo(() => Object.fromEntries((bq.data?.rows || []).map((r) => [r.item_id, r])), [bq.data]);
-  const shown = useFiltered(items, sup, q).filter((it) => byId[it.id]);
-  useEffect(() => {
-    if (margin === "" && bq.data?.margin_pct != null) setMargin(String(bq.data.margin_pct));
-  }, [bq.data?.margin_pct]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const baseOf = (it) => byId[it.id]?.base || { unit_value: it.unit_value, value_mode: it.value_mode, unit_fob100: it.unit_fob100, fob_mode: it.fob_mode };
-  /* What a row's boxes show: worked out from the margin typed, or as typed. */
-  const shownOf = (it) => {
-    const d = draft[it.id];
-    if (!d) return null;
-    if (d.mode === "margin") {
-      const m = figure(d.margin);
-      return m == null ? null : markedUp(baseOf(it), m);
-    }
-    return { unit_value: d.unit_value, unit_fob100: d.unit_fob100 };
-  };
-  const change = (it) => {
-    const d = draft[it.id];
-    const cur = byId[it.id];
-    if (!d || !cur) return null;
-    const base = baseOf(it);
-    if (d.mode === "margin") {
-      const m = figure(d.margin);
-      if (m == null || (cur.mode === "margin" && sameFig(cur.margin_pct, m))) return null;
-      return { mode: "margin", margin_pct: m };
-    }
-    const uv = figure(d.unit_value);
-    const uf = figure(d.unit_fob100);
-    if (uv == null || uf == null) return null;
-    if (cur.mode === "manual" && sameFig(uv, cur.unit_value) && sameFig(uf, cur.unit_fob100)) return null;
-    return { mode: "manual", unit_value: uv, unit_fob100: uf, value_mode: base.value_mode, fob_mode: base.fob_mode };
-  };
-  const changes = useMemo(() => items.map((it) => [it, change(it)]).filter(([, c]) => c), [items, draft, byId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownIds = useMemo(() => new Set(shown.map((i) => i.id)), [shown]);
-  const hiddenCount = changes.filter(([it]) => !shownIds.has(it.id)).length;
-
-  const setMarginRow = (it, v) => setDraft((p) => ({ ...p, [it.id]: { mode: "margin", margin: v } }));
-  /* Typing a price itself makes the row a typed one: the other figure stays at
-     what the box was showing. */
-  const setFig = (it, k, v) => setDraft((p) => {
-    const now = shownOf(it) || byId[it.id];
-    const keep = (f) => (p[it.id]?.mode === "manual" ? p[it.id][f] : String(now?.[f] ?? ""));
-    return { ...p, [it.id]: { mode: "manual", unit_value: keep("unit_value"), unit_fob100: keep("unit_fob100"), [k]: v } };
-  });
-  const applyAll = () => {
-    if (figure(margin) == null) return;
-    setDraft((p) => {
-      const n = { ...p };
-      shown.forEach((it) => { n[it.id] = { mode: "margin", margin }; });
-      return n;
-    });
-  };
-  const discard = () => { setDraft({}); setErr(""); };
-  const reach = useReach({ day, itemIds: changes.map(([it]) => it.id), buyerId, canEdit });
-  const save = async (apply = reach.apply) => {
-    setErr("");
-    const res = await saveBuyer.mutateAsync({
+    const res = await saveUnified.mutateAsync({
       bid: buyerId,
       body: {
-        effective: day, note, margin_pct: figure(margin), apply_to_orders: !!apply,
-        rows: changes.map(([it, c]) => ({ item_id: it.id, ...c })),
+        effective: day, note, your_ref: yourRef, apply_to_orders: !!apply,
+        rows: changes.map(([r, c]) => ({ item_id: r.item_id, ...c })),
       },
     });
     setDraft({});
+    setYourRef("");
+    const bits = [res.purchase && `${res.purchase} purchase price${res.purchase === 1 ? "" : "s"}`,
+      res.fob && `${res.fob} FOB${res.fob === 1 ? "" : "s"}`, res.margins && `${res.margins} margin${res.margins === 1 ? "" : "s"}`].filter(Boolean);
     toast(res.changed
-      ? `Buyer prices saved — ${res.changed} item${res.changed === 1 ? "" : "s"}, holding from ${dmyNum(day)}${repricedText(res)}`
-      : "Nothing to save — those were already the prices on that day");
+      ? `Saved — ${bits.join(", ")}, holding from ${dmyNum(day)}${repricedText(res)}`
+      : "Nothing to save — those were already the figures on that day");
     return res;
   };
   const onSave = () => save().catch((e) => setErr(errorText(e).text));
   const onSaveKeep = () => save(false).catch((e) => setErr(errorText(e).text));
   const leave = useUnsaved({ count: changes.length, save, discard, canSave: !!day && !reach.blocked, what: "price",
     blocked: reach.blocked && "Choose first whether the open orders take the new prices — the tick below the date, or “Save, orders unchanged”." });
+  const applyMargin = () => {
+    if (figure(marginAll) == null) return;
+    setDraft((p) => {
+      const n = { ...p };
+      shown.forEach((r) => { n[r.item_id] = { ...n[r.item_id], margin: marginAll }; });
+      return n;
+    });
+  };
 
-  const curMargin = (cur) => (cur.mode === "margin" ? `${num(cur.margin_pct, 1)}%` : cur.mode === "manual" ? "typed" : "none");
+  const basisTag = (mode) => <i className="pc-est">{basisLabel(mode)}</i>;
   const cols = [
-    { key: "gd", w: 104, label: "GD code", primary: true, render: (it) => <Mono>{it.gd || it.code}</Mono> },
-    { key: "desc", w: 220, label: "Description", render: (it) => <span className="pl-desc" title={it.description}>{descLine(it.description)}</span> },
-    ...(sup ? [] : [{ key: "sup", w: 84, label: "Supplier", render: (it) => <Pill>{supCode(it.supplier_id)}</Pill> }]),
-    { key: "hsn", w: 96, label: "HSN code", render: (it) => <Mono>{it.hsn || "—"}</Mono> },
-    { key: "base", label: day ? `Supplier price on ${dmyNum(day)}` : "Supplier price", render: (it) => {
-      const b = baseOf(it);
+    { key: "code", w: 108, label: "Item code", primary: true, render: (r) => <span title={r.code}><Mono>{r.gd || r.code}</Mono></span> },
+    { key: "sup", w: 150, label: "Supplier", render: (r) => <span title={sups[r.supplier_id]?.name}>{sups[r.supplier_id]?.name || "—"}</span> },
+    { key: "uv", label: "Purchase price ₹", align: "r", render: (r) => {
+      const w = work(r);
       return (
-        <span className="pl-from">
-          <span>{rs(b.unit_value)} <i>{basisLabel(b.value_mode)}</i></span>
-          <span>{ds(b.unit_fob100)} <i>{basisLabel(b.fob_mode)}</i></span>
+        <OldNew old={<>current <b>₹{num(r.unit_value, 2)}</b> <i>{basisLabel(r.value_mode)}</i></>} value={draft[r.item_id]?.uv ?? ""}
+          placeholder="new ₹" disabled={!canEdit} width={96} changed={w.uvNew != null && !sameFig(w.uvNew, r.unit_value)}
+          onChange={(v) => set(r.item_id, "uv", v)} />
+      );
+    } },
+    { key: "diff", w: 92, label: "Diff %", align: "r", render: (r) => {
+      const { diff } = work(r);
+      if (diff == null) return <span style={{ color: "var(--faint)" }}>—</span>;
+      return (
+        <span>
+          <Pill tone={suspect(diff) ? "amber" : diff > 0 ? "" : "green"}>{pctTxt(diff)}</Pill>
+          {suspect(diff) && <span className="pc-warn">check the entry</span>}
         </span>
       );
     } },
-    { key: "m", label: "Margin %", align: "r", render: (it) => (
-      <OldNew old={<>old <b>{curMargin(byId[it.id])}</b></>} width={86} placeholder="%" disabled={!canEdit}
-        value={draft[it.id]?.mode === "margin" ? draft[it.id].margin : ""}
-        changed={change(it)?.mode === "margin"} onChange={(v) => setMarginRow(it, v)} />) },
-    { key: "sv", label: "Sell price ₹", align: "r", render: (it) => (
-      <OldNew old={<>old <b>{rs(byId[it.id].unit_value)}</b></>} placeholder="new ₹" disabled={!canEdit}
-        value={shownOf(it) ? String(shownOf(it).unit_value ?? "") : ""}
-        changed={!!change(it)} onChange={(v) => setFig(it, "unit_value", v)} />) },
-    { key: "sf", label: "FOB price $", align: "r", render: (it) => (
-      <OldNew old={<>old <b>{ds(byId[it.id].unit_fob100)}</b> <i>{basisLabel(baseOf(it).fob_mode)}</i></>} placeholder="new $" disabled={!canEdit}
-        value={shownOf(it) ? String(shownOf(it).unit_fob100 ?? "") : ""}
-        changed={!!change(it)} onChange={(v) => setFig(it, "unit_fob100", v)} />) },
-    { key: "from", w: 150, label: "Prices from", render: (it) => {
-      const cur = byId[it.id];
-      return fromCell(cur.effective, cur.set_at, cur.set_by, "the supplier's price");
+    { key: "barcode", label: "Barcode / pc", align: "r", render: (r) => <span className="pc-fig">{rs4(work(r).est.barcode)}</span> },
+    { key: "carton", label: "Carton / pc", align: "r", render: (r) => <span className="pc-fig">{rs4(work(r).est.carton)}</span> },
+    { key: "transport", label: "Transport / pc", align: "r", render: (r) => (
+      <span className="pc-fig" title={r.boxes_per_container ? `${r.boxes_per_container} boxes × ${r.packing} pcs a container` : "No boxes per container"}>
+        {rs4(work(r).est.transport)}
+        {r.bpc_from === "volume" && <i className="pc-est">est. {r.boxes_per_container} boxes</i>}
+        {r.bpc_from === "none" && <span className="pc-warn">set boxes / container</span>}
+      </span>) },
+    { key: "commission", label: "Commission / pc", align: "r", render: (r) => (
+      <span className="pc-fig">{rs4(work(r).est.commission)}{r.commission_pct ? <i className="pc-est">{num(r.commission_pct, 1)}%</i> : null}</span>) },
+    { key: "other", label: "Other / pc", align: "r", render: (r) => <span className="pc-fig">{rs4(work(r).est.other)}</span> },
+    { key: "cost", label: "Cost / pc", align: "r", strong: true, render: (r) => <span className="pc-fig">{rs4(work(r).est.cost)}</span> },
+    { key: "margin", label: "Margin %", align: "r", render: (r) => {
+      const d = draft[r.item_id];
+      return (
+        <OldNew old={<>last <b>{r.margin_pct == null ? "—" : `${num(r.margin_pct, 1)}%`}</b></>} width={72} placeholder="%" disabled={!canEdit}
+          value={d?.margin ?? ""} changed={!!change(r) && (change(r).margin_pct != null || change(r).clear_margin)}
+          onChange={(v) => set(r.item_id, "margin", v)} />
+      );
     } },
-    { key: "h", w: 52, label: "", render: (it) => (
+    { key: "calc", label: "Calculated FOB $", align: "r", render: (r) => (
+      <span><span className="pc-calc">${num(work(r).calcFob, 4)}</span>{basisTag(r.fob_mode)}</span>) },
+    { key: "fob", label: "Final FOB $", align: "r", render: (r) => (
+      <OldNew old={<>now <b>${num(r.unit_fob100, 4)}</b> <i>{r.fob_own ? "this buyer" : "supplier's"}</i></>} width={84}
+        placeholder="0.00" disabled={!canEdit} value={draft[r.item_id]?.fob ?? ""}
+        changed={change(r)?.unit_fob100 != null} onChange={(v) => set(r.item_id, "fob", twoDp(v))} />) },
+    { key: "actual", w: 96, label: "Actual profit %", align: "r", render: (r) => {
+      const a = work(r).est.actual_pct;
+      return <Pill tone={toneOf(a)}>{pctTxt(a)}</Pill>;
+    } },
+    { key: "h", w: 52, label: "", render: (r) => (
       <span className="row" style={{ gap: 2 }}>
-        <IconBtn bare icon={History} size={15} title="Price history" onClick={() => setHist(it)} />
-        {draft[it.id] && <IconBtn bare icon={Undo2} size={14} title="Undo this row" onClick={() => setDraft((p) => { const n = { ...p }; delete n[it.id]; return n; })} />}
+        <IconBtn bare icon={History} size={15} title="Price history" onClick={() => setHist(r)} />
+        {draft[r.item_id] && <IconBtn bare icon={Undo2} size={14} title="Undo this row" onClick={() => setDraft((p) => { const n = { ...p }; delete n[r.item_id]; return n; })} />}
       </span>
     ) },
   ];
 
-  const supName = sup ? supCode(sup) : "All suppliers";
-  const exportCols = [
-    { h: "GD code", key: "gd", f: (it) => it.gd || it.code },
-    { h: "Code", key: "code", f: (it) => it.code },
-    { h: "Description", key: "description", f: (it) => descLine(it.description), w: 34 },
-    { h: "Supplier", key: "supplier", f: (it) => supCode(it.supplier_id) },
-    { h: "HSN code", key: "hsn", f: (it) => it.hsn || "" },
-    { h: "Supplier price ₹", key: "bv", t: "inr", v: (it) => baseOf(it).unit_value },
-    { h: "Supplier FOB $", key: "bf", t: "usd4", v: (it) => baseOf(it).unit_fob100 },
-    { h: "Margin", key: "m", f: (it) => curMargin(byId[it.id]) },
-    { h: "Sell price ₹", key: "sv", t: "inr", v: (it) => byId[it.id].unit_value },
-    { h: "FOB basis", key: "fm", f: (it) => basisLabel(byId[it.id].fob_mode) },
-    { h: "FOB price $", key: "sf", t: "usd4", v: (it) => byId[it.id].unit_fob100 },
-    { h: "Prices from", key: "from", f: (it) => (byId[it.id].effective ? dmyNum(byId[it.id].effective) : "Supplier's price") },
-  ];
-  const buyers = useBuyers().data || [];
   const buyer = buyers.find((b) => b.id === buyerId);
   const bname = buyer ? (buyer.brand || buyer.name) : "";
+  const supName = sup ? supCode(sup) : "All suppliers";
+  const exportCols = [
+    { h: "Item code", key: "gd", f: (r) => r.gd || r.code },
+    { h: "Supplier", key: "supplier", f: (r) => sups[r.supplier_id]?.name || "" },
+    { h: "Purchase basis", key: "vm", f: (r) => basisLabel(r.value_mode) },
+    { h: "Current purchase ₹", key: "old", t: "inr", v: (r) => r.unit_value },
+    { h: "New purchase ₹", key: "new", t: "inr", v: (r) => work(r).uv },
+    { h: "Difference %", key: "diff", t: "num1", v: (r) => work(r).diff ?? 0 },
+    { h: "Barcode / pc ₹", key: "bc", t: "usd4", f: (r) => num(work(r).est.barcode, 4), v: (r) => work(r).est.barcode },
+    { h: "Carton / pc ₹", key: "ct", t: "num3", v: (r) => work(r).est.carton },
+    { h: "Transport / pc ₹", key: "tr", t: "num3", v: (r) => work(r).est.transport },
+    { h: "Commission / pc ₹", key: "cm", t: "num3", v: (r) => work(r).est.commission },
+    { h: "Other / pc ₹", key: "ot", t: "num3", v: (r) => work(r).est.other },
+    { h: "Cost / pc ₹", key: "cost", t: "num3", v: (r) => work(r).est.cost },
+    { h: "Margin %", key: "m", t: "num1", v: (r) => work(r).margin ?? 0 },
+    { h: "FOB basis", key: "fm", f: (r) => basisLabel(r.fob_mode) },
+    { h: "Calculated FOB $", key: "calc", t: "usd4", v: (r) => work(r).calcFob },
+    { h: "Final FOB $", key: "fob", t: "usd", v: (r) => work(r).fob },
+    { h: "Actual profit %", key: "act", t: "num1", v: (r) => work(r).est.actual_pct ?? 0 },
+  ];
   const title = `Price list — ${bname} · ${supName}`;
-  const opts = { title, subtitle: `${supName} · prices in force on ${dmyNum(localToday())}` };
+  const opts = {
+    title,
+    subtitle: `${supName} · quoted ₹${num(params.ex_rate, 2)}/$ · current ₹${num(params.real_rate, 2)}/$ · as on ${dmyNum(localToday())}`,
+  };
   const file = `Price_list_${bname.replace(/[^A-Za-z0-9]+/g, "_")}${sup ? `_${supCode(sup).replace(/[^A-Za-z0-9]+/g, "")}` : ""}_${todayISO()}`;
 
   if (!buyerId) return <Note tone="teal" icon={Users}>Add a buyer under Setup → Buyers & suppliers to give them a price list.</Note>;
   return (
     <>
+      <Dashboard saved={paramsQ.data || pq.data?.params} draft={dash} setDraft={setDash} canEdit={canEdit} />
       <SaveBar day={day} setDay={setDay} note={note} setNote={setNote} count={changes.length} hidden={hiddenCount}
-        saving={saveBuyer.isPending} canEdit={canEdit} onSave={onSave} onDiscard={discard} onRevisions={() => setRevs(true)}
+        saving={saveUnified.isPending} canEdit={canEdit} onSave={onSave} onDiscard={discard} onRevisions={() => setRevs(true)}
         blocked={changes.length ? reach.blocked : ""} onSaveKeep={reach.reached ? onSaveKeep : undefined}
         extra={canEdit && (
-          <Field label="Margin over the supplier's price" hint="Moves the ₹ price and the FOB alike — 50% on ₹100 / $1 is ₹150 / $1.50">
-            <span className="row" style={{ gap: 6 }}>
-              <NumberInput decimal className="input-sm num-in" style={{ width: 80 }} value={margin} onChange={setMargin} placeholder="%" aria-label="Margin %" />
-              <Percent size={14} style={{ color: "var(--faint)" }} />
-              <Btn size="sm" variant="ghost" disabled={figure(margin) == null || !shown.length} onClick={applyAll}>
-                Apply to {shown.length} item{shown.length === 1 ? "" : "s"} shown
-              </Btn>
-            </span>
-          </Field>
+          <>
+            {/* The supplier's own reference for these rates — printed as "Your
+                Ref" on every supplier PO dated from this day (V-7.10.1). */}
+            <Field label="Your Ref" hint="Printed on the supplier PO from this date on">
+              <Input className="input-sm" style={{ width: 220 }} value={yourRef} maxLength={300}
+                onChange={(e) => setYourRef(e.target.value)} placeholder="e.g. Your E-mail Dt 06.02.2023" aria-label="Your Ref" />
+            </Field>
+            <Field label="Profit margin" hint="Added on top of the estimated cost">
+              <span className="row" style={{ gap: 6 }}>
+                <NumberInput decimal className="input-sm num-in" style={{ width: 70 }} value={marginAll} onChange={setMarginAll} placeholder="%" aria-label="Margin % for every item shown" />
+                <Percent size={14} style={{ color: "var(--faint)" }} />
+                <Btn size="sm" variant="ghost" disabled={figure(marginAll) == null || !shown.length} onClick={applyMargin}>
+                  Apply to {shown.length} item{shown.length === 1 ? "" : "s"}
+                </Btn>
+              </span>
+            </Field>
+          </>
         )} />
       {err && <Note tone="amber" icon={AlertTriangle}>{err}</Note>}
-      {changes.length > 0 && (
-        <ApplyToOrders day={day} itemIds={changes.map(([it]) => it.id)} reach={reach} canEdit={canEdit} />
+      {changes.length > 0 && (supIds.length > 0 || fobIds.length > 0) && (
+        <ApplyToOrders day={day} itemIds={[...new Set([...supIds, ...fobIds])]} reach={reach} canEdit={canEdit} />
+      )}
+      {suspects.length > 0 && (
+        <Note tone="amber" icon={AlertTriangle}>
+          {suspects.length} new purchase price{suspects.length === 1 ? " moves" : "s move"} by {SUSPECT_PCT}% or more
+          ({suspects.slice(0, 6).map(([r]) => r.gd || r.code).join(", ")}{suspects.length > 6 ? "…" : ""}) — check {suspects.length === 1 ? "it was" : "they were"} typed right.
+        </Note>
+      )}
+      {behind.length > 0 && (
+        <Note tone="amber" icon={CalendarDays}>
+          {behind.length} of the changed item{behind.length === 1 ? " has" : "s have"} a later purchase price already in force. The figures typed
+          here go into the history for orders dated from {dmyNum(day)} until that later date; the item master keeps the later price.
+        </Note>
       )}
       <Card>
-        <CardHead icon={Users} title={`${bname || "Buyer"} · ${shown.length} item${shown.length === 1 ? "" : "s"}`}>
-          <span style={{ fontSize: 11.5, color: "var(--faint)" }}>A margin follows the supplier's later prices; a typed price stays as typed.</span>
-          <DownloadMenu name="buyer price list" disabled={!shown.length}
-            onExcel={() => downloadGridExcel(file, "Buyer prices", exportCols, shown, opts)}
+        <CardHead icon={Calculator} title={`${bname || "Buyer"} · ${shown.length} item${shown.length === 1 ? "" : "s"}`}>
+          <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Per piece, ₹ · FOB in each item&apos;s own basis</span>
+          <FormulaHelp title="How is a price costed?" rows={PRICE_FORMULAS} />
+          <DownloadMenu name="price list" disabled={!shown.length}
+            onExcel={() => downloadGridExcel(file, "Price list", exportCols, shown, opts)}
             onPDF={() => downloadGridPDF(title, exportCols, shown, opts)}
             onWord={() => downloadGridWord(file, title, exportCols, shown, opts)} />
         </CardHead>
-        {bq.isLoading ? <Spinner label="Reading the buyer's prices…" />
-          : bq.error ? <ErrorState error={bq.error} onRetry={bq.refetch} />
-            : <DataTable serial columns={cols} rows={shown} rowKey={(it) => it.id} freeze={2} maxHeight={600}
+        {pq.isLoading ? <Spinner label="Reading the prices…" />
+          : pq.error ? <ErrorState error={pq.error} onRetry={pq.refetch} />
+            : <DataTable serial columns={cols} rows={shown} rowKey={(r) => r.item_id} freeze={2} maxHeight={600}
               empty="No item matches the filter." />}
       </Card>
-      {hist && <HistoryModal item={hist} scope="buyer" buyerId={buyerId} canEdit={canEdit} supCode={supCode} onClose={() => setHist(null)} />}
-      {revs && <RevisionsModal scope="buyer" buyerId={buyerId} canEdit={canEdit} onClose={() => setRevs(false)} />}
+      {hist && <HistoryModal item={{ id: hist.item_id, gd: hist.gd, code: hist.code, supplier_id: hist.supplier_id, description: "" }}
+        scope="supplier" buyerId={buyerId} switchable canEdit={canEdit} supCode={supCode} onClose={() => setHist(null)} />}
+      {revs && <RevisionsModal scope="supplier" buyerId={buyerId} switchable canEdit={canEdit} onClose={() => setRevs(false)} />}
       {leave}
     </>
   );
@@ -728,7 +719,6 @@ function BuyerPrices({ canEdit, sup, q, buyerId }) {
    The tab
    ========================================================================== */
 export default function PriceListPanel({ canEdit }) {
-  const [side, setSide] = useState("supplier");
   const suppliers = useSuppliers().data || [];
   const buyers = useBuyers().data || [];
   const [sup, setSup] = useState("");
@@ -741,25 +731,19 @@ export default function PriceListPanel({ canEdit }) {
   return (
     <div className="stack">
       <div className="tabbar">
-        <Seg options={[["supplier", "Suppliers", Truck], ["buyer", "Buyers", Users]]} value={side}
-          onChange={(v) => v !== side && guardedLeave(() => setSide(v))} />
-        {side === "buyer" && (
-          <Select className="tab-filter" value={buyerId} aria-label="Buyer"
-            onChange={(e) => { const v = e.target.value; if (v !== buyerId) guardedLeave(() => setBuyerId(v)); }}>
-            {buyers.map((b) => <option key={b.id} value={b.id}>{b.brand ? `${b.brand} — ${b.name}` : b.name}</option>)}
-          </Select>
-        )}
+        <Select className="tab-filter" value={buyerId} aria-label="Buyer"
+          onChange={(e) => { const v = e.target.value; if (v !== buyerId) guardedLeave(() => setBuyerId(v)); }}>
+          {buyers.map((b) => <option key={b.id} value={b.id}>{b.brand ? `${b.brand} — ${b.name}` : b.name}</option>)}
+        </Select>
         <Select className="tab-filter" value={sup} onChange={(e) => setSup(e.target.value)} aria-label="Supplier">
           <option value="">All suppliers · every item</option>
           {suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
         </Select>
         <div style={{ width: 230, maxWidth: "100%" }}><SearchInput value={q} onChange={setQ} placeholder="Find an item…" /></div>
         <span className="grow" />
-        <span style={{ fontSize: 11.5, color: "var(--faint)" }} className="row"><Tags size={13} /> Old figure above each box · new one in it</span>
+        <span style={{ fontSize: 11.5, color: "var(--faint)" }} className="row"><Tags size={13} /> Figure in force above each box · new one in it</span>
       </div>
-      {side === "supplier"
-        ? <SupplierPrices canEdit={canEdit} sup={sup} q={q} />
-        : <BuyerPrices key={buyerId} canEdit={canEdit} sup={sup} q={q} buyerId={buyerId} />}
+      <UnifiedPrices key={buyerId} canEdit={canEdit} sup={sup} q={q} buyerId={buyerId} />
     </div>
   );
 }

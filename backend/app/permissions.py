@@ -29,8 +29,10 @@ PERM_TREE = [
     {
         "id": "reports", "label": "Other Reports", "children": [
             {"id": "reports.balance", "label": "Balance registers", "hint": "PO / item / supplier wise"},
-            {"id": "reports.costing", "label": "Costing", "hint": "Cost working & profit per item"},
-            {"id": "reports.prices", "label": "Price list", "hint": "Supplier & buyer prices, dated"},
+            # Opened under Post Shipment Reports → Costing since V-7.11.0, so it
+            # goes with that area; the id stays, as accounts already hold it.
+            {"id": "reports.costing", "label": "Costing (Post Shipment)", "hint": "Invoice-wise cost & profit — with Post Shipment Reports"},
+            {"id": "reports.prices", "label": "Price list", "hint": "Purchase prices, costing & buyer FOB, dated"},
         ],
     },
     {

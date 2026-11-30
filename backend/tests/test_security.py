@@ -132,7 +132,7 @@ SCREENS = {
     "post-shipment": ["/api/purchase-orders", "/api/purchase-orders/lines", "/api/invoices"],
     "reports.balance": ["/api/reports/balance", "/api/reports/supply-details", "/api/purchase-orders", "/api/purchase-orders/lines", "/api/invoices"],
     "reports.costing": ["/api/costing", "/api/costing/params", "/api/costing/formulas"],
-    "reports.prices": ["/api/prices/supplier", "/api/prices/revisions", "/api/prices/revisions?scope=buyer"],
+    "reports.prices": ["/api/prices/supplier", "/api/prices/revisions", "/api/prices/revisions?scope=buyer", "/api/costing/params"],
     "setup.items": ["/api/purchase-orders", "/api/purchase-orders/lines", "/api/invoices", "/api/purchase-orders/price-drift", "/api/prices/supplier"],
     "setup.parties": ["/api/purchase-orders", "/api/purchase-orders/lines", "/api/invoices"],
 }
@@ -155,14 +155,20 @@ class Areas(Guarded):
             "shipment.packing": [("POST", "/api/invoices"), ("POST", "/api/invoices/open-orders"), ("POST", "/api/invoices/allocation-preview")],
             "shipment.details": [("POST", "/api/invoices"), ("PUT", "/api/invoices/zzz")],
             "setup.items": [("POST", "/api/items"), ("PUT", "/api/options/item-sequence")],
-            "setup.parties": [("POST", "/api/buyers"), ("POST", "/api/suppliers"), ("POST", "/api/transports")],
-            "reports.costing": [("PUT", "/api/costing/params")],
-            "reports.prices": [("POST", "/api/prices/supplier"), ("POST", "/api/prices/revisions/zzz/withdraw")],
+            "setup.parties": [("POST", "/api/buyers"), ("POST", "/api/suppliers"), ("POST", "/api/transports"),
+                              ("PUT", "/api/options/commission")],
+            "reports.costing": [("PUT", "/api/costing/params"), ("PUT", "/api/costing/invoice/zzz")],
+            "reports.prices": [("POST", "/api/prices/supplier"), ("POST", "/api/prices/revisions/zzz/withdraw"),
+                               ("POST", "/api/prices/unified/zzz")],
         }
         allowed = {w: {p for p, ws in writes.items() if w in ws} for ws in writes.values() for w in ws}
         allowed[("POST", "/api/invoices")] = {"shipment.packing", "shipment.details"}
         allowed[("PUT", "/api/invoices/zzz")] = {"shipment.packing", "shipment.details"}
         allowed[("POST", "/api/invoices/open-orders")] = allowed[("POST", "/api/invoices/allocation-preview")] = {"shipment.packing", "shipment.details"}
+        # The price list keeps the dashboard's charges and rates (V-7.11.0); the
+        # commission board is Additional settings, either Setup right.
+        allowed[("PUT", "/api/costing/params")] = {"reports.costing", "reports.prices"}
+        allowed[("PUT", "/api/options/commission")] = {"setup.items", "setup.parties"}
         for perm in ALL_PERMS:
             self.sign_in(self.user(email=f"w-{perm.replace('.', '-')}@jaikvin-test.com", access=[perm]))
             for (method, url), who in allowed.items():
@@ -410,6 +416,8 @@ class Bodies(Guarded):
                 ("PUT", f"/api/items/{i}", '{"unit_value":%s}'),
                 ("POST", "/api/items", '{"code":"X","unit_fob100":%s}'),
                 ("PUT", "/api/costing/params", '{"ex_rate":%s}'),
+                ("PUT", "/api/costing/invoice/zzz", '{"bank":%s}'),
+                ("POST", "/api/prices/unified/zzz", '{"effective":"2026-01-01","rows":[{"item_id":"' + i + '","unit_value":%s}]}'),
                 ("POST", "/api/masters/derive", '[{"item_id":"' + i + '","qty":%s}]'),
             ]:
                 with self.subTest(url=url, value=text[:12]):

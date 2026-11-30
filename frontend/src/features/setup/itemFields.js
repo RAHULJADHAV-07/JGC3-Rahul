@@ -27,6 +27,8 @@ export const itemSections = (supOpts) => [
       { key: "volume", label: "Volume / box (m³)", type: "number", step: "0.001" },
       { key: "net_per_box", label: "Nett weight / box (kg)", type: "number", step: "0.001" },
       { key: "gross_per_box", label: "Gross weight / box (kg)", type: "number", step: "0.001" },
+      { key: "boxes_per_container", label: "Boxes per container", type: "number", step: "1",
+        hint: "Standard container capacity — e.g. PP1509: 500. Times the pieces per box, the price list spreads a container's transport and other charges over it. Blank (0) works it out from the volume." },
     ],
   },
   {
@@ -63,4 +65,4 @@ export const itemSchema = (supOpts) =>
 
 export const ITEM_NUM = ["pack_unit", "packing", "volume", "net_per_box", "gross_per_box",
   "bg_per_box", "p_per_box", "type_up", "sticker_mult", "stickers_fixed", "label_spoilage",
-  "unit_value", "unit_fob100"];
+  "unit_value", "unit_fob100", "boxes_per_container"];

@@ -337,18 +337,32 @@ def _reach(db, item_ids, since: str | None, buyer_id: str | None = None):
     return rows, open_
 
 
-def orders_reached(db, item_ids, since: str | None, buyer_id: str | None = None) -> dict:
+def _reach_both(db, item_ids, since, buyer_id=None, supplier_item_ids=()):
+    """`item_ids` reach `buyer_id`'s orders (every buyer's when None);
+    `supplier_item_ids` — a new purchase price on the unified price list
+    (V-7.11.0) — reach every buyer's."""
+    rows, open_ = _reach(db, item_ids, since, buyer_id)
+    if supplier_item_ids:
+        more, open2 = _reach(db, supplier_item_ids, since, None)
+        open_ = {**open_, **open2}
+        seen = {r.id for r in rows}
+        rows = rows + [r for r in more if r.id not in seen]
+    return rows, open_
+
+
+def orders_reached(db, item_ids, since: str | None, buyer_id: str | None = None,
+                   supplier_item_ids=()) -> dict:
     """What the "apply to orders" tick shows before saving: each open order a
     change dated `since` reaches, with its date, lines and boxes outstanding —
     and how many open orders of these items are older and keep their price."""
-    rows, open_ = _reach(db, item_ids, since, buyer_id)
+    rows, open_ = _reach_both(db, item_ids, since, buyer_id, supplier_item_ids)
     by_po: dict = {}
     for r in rows:
         e = by_po.setdefault(r.po, {"po": r.po, "date": r.date, "lines": 0, "boxes": 0})
         e["lines"] += 1
         e["boxes"] += open_.get(r.id, 0)
         e["date"] = min(e["date"], r.date)
-    older, _ = _reach(db, item_ids, None, buyer_id)
+    older, _ = _reach_both(db, item_ids, None, buyer_id, supplier_item_ids)
     older_pos = sorted({r.po for r in older if since and (r.date or "") < since})
     pos = sorted(by_po.values(), key=lambda e: (e["date"], e["po"]))
     return {"pos": pos, "lines": sum(e["lines"] for e in pos), "boxes": sum(e["boxes"] for e in pos),

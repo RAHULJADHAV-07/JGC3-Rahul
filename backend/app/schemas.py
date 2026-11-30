@@ -482,6 +482,8 @@ class ItemBase(BaseModel):
     source_sheet: str = ""
     supplier_id: Optional[str] = None
     packaging_type: str = "Cartons"
+    # Boxes a standard container takes (V-7.11.0); None = not set.
+    boxes_per_container: Optional[int] = None
 
     @field_validator("packaging_type", mode="before")
     @classmethod
@@ -494,7 +496,7 @@ class _ItemFigures(BaseModel):
     is being saved — a row already on file is still read as it stands."""
     @field_validator("pack_unit", "packing", "volume", "net_per_box", "gross_per_box", "bg_per_box",
                      "p_per_box", "type_up", "sticker_mult", "stickers_fixed", "label_spoilage",
-                     "unit_value", "unit_fob100", check_fields=False)
+                     "unit_value", "unit_fob100", "boxes_per_container", check_fields=False)
     @classmethod
     def _not_below_nothing(cls, v):
         if v is not None and v < 0:
@@ -541,6 +543,7 @@ class ItemUpdate(_ItemFigures):
     source_sheet: Optional[str] = None
     supplier_id: Optional[str] = None
     packaging_type: Optional[str] = None
+    boxes_per_container: Optional[int] = None
     # The day a price changed here holds from — today if not given. Orders
     # dated before it keep the price before it (app/prices.py).
     price_from: Optional[IsoDate] = None
@@ -621,6 +624,10 @@ class PriceReachIn(BaseModel):
     effective: IsoDate
     item_ids: list[str] = Field(default_factory=list, max_length=5000)
     buyer_id: Ref = None
+    # The unified price list (V-7.11.0): items whose purchase price changes.
+    # Those reach every buyer's open orders, where `item_ids` (a new FOB)
+    # reaches `buyer_id`'s only.
+    supplier_item_ids: list[str] = Field(default_factory=list, max_length=5000)
 
 
 # ---------- Transport ----------
@@ -870,13 +877,59 @@ class CostingLineOut(CostingLineBase, ORMModel):
 
 
 class CostParams(BaseModel):
+    """The price list's dashboard (Other Reports → Price list, V-7.11.0): the
+    charges a new price is costed against, and the two exchange rates. Also
+    what a new invoice's costing starts from (Post Shipment → Costing)."""
     model_config = ConfigDict(extra="ignore")
-    barcode_sheet: Money = 20.0    # ₹ per sheet of 125 stickers
+    barcode_sheet: Money = 20.0    # ₹ per barcode sheet
     carton_price: Money = 0.0      # ₹ for the carton one box is packed in
     transport_fcl: Money = 15000.0  # ₹ inland transport per container
-    other_fcl: Money = 50000.0      # ₹ clearing & other charges per container
-    ex_rate: Money = 90.0           # ₹/$ used to express our cost in USD
-    real_rate: Money = 94.5         # ₹/$ actually realised on the FOB price
+    other_fcl: Money = 50000.0      # ₹ CHA, clearing & other charges per container
+    ex_rate: Money = 90.0           # quoted ₹/$ — what the buyer is quoted at, buffer included
+    real_rate: Money = 94.5         # current ₹/$ — the market rate today
+
+
+Charge = Annotated[float, Field(ge=0, le=1e9)]
+
+
+class InvoiceCostIn(BaseModel):
+    """Post Shipment → Costing (V-7.11.0): one container's own charges and
+    the rate its dollars were realised at. A figure left out is taken from
+    what the invoice has saved, then from the price list's dashboard."""
+    model_config = ConfigDict(extra="ignore")
+    barcode_sheet: Optional[Charge] = None    # ₹ per barcode sheet
+    carton_price: Optional[Charge] = None     # ₹ per carton / box
+    transport: Optional[Charge] = None        # ₹ lump sum, this container
+    other: Optional[Charge] = None            # ₹ other / FCL: CHA and the rest
+    bank: Optional[Charge] = None             # ₹ bank charges
+    insurance: Optional[Charge] = None        # ₹ Tata AIG
+    coo: Optional[Charge] = None              # ₹ certificate of origin
+    realization_rate: Optional[Rate] = None   # ₹/$ actually received
+
+
+class UnifiedPriceIn(BaseModel):
+    """One row of the unified price list: a new purchase price (₹, in the
+    item's purchase basis), a final FOB ($, in its FOB basis, two places) and
+    the margin it was costed at — any of the three."""
+    item_id: str = Field(max_length=64)
+    unit_value: Optional[Rate] = None
+    unit_fob100: Optional[Rate] = None
+    margin_pct: Optional[Annotated[float, Field(ge=-100, le=10_000)]] = None
+    # True takes the item's stored margin away.
+    clear_margin: bool = False
+
+
+class UnifiedPricesIn(BaseModel):
+    effective: IsoDate
+    note: str = Field("", max_length=300)
+    your_ref: str = Field("", max_length=300)
+    rows: list[UnifiedPriceIn] = Field(..., min_length=1, max_length=5000)
+    apply_to_orders: bool = False
+
+
+class CommissionRow(BaseModel):
+    supplier_id: str = Field(max_length=64)
+    pct: Annotated[float, Field(ge=0, le=100)]
 
 
 class CostingPreviewIn(BaseModel):

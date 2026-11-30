@@ -56,17 +56,16 @@ export const audit = {
   summary: (days) => apiGet(`/api/audit/summary${qs({ days })}`),
 };
 
+/* Post Shipment → Costing (V-7.11.0) and the price list's dashboard. The
+   costing is worked out by the API — the screen asks, it never adds up. */
 export const costing = {
-  list: () => apiGet("/api/costing"),
-  create: (b) => apiPost("/api/costing", b),
-  update: (id, b) => apiPut(`/api/costing/${id}`, b),
-  remove: (id) => apiDelete(`/api/costing/${id}`),
   params: () => apiGet("/api/costing/params"),
   saveParams: (b) => apiPut("/api/costing/params", b),
-  formulas: () => apiGet("/api/costing/formulas"),
-  // Cost a set of typed prices without saving, then save them item-wise.
-  preview: (rows) => apiPost("/api/costing/preview", rows),
-  upsert: (rows) => apiPut("/api/costing/upsert-by-item", rows),
+  invoice: (iid) => apiGet(`/api/costing/invoice/${encodeURIComponent(iid)}`),
+  // The costing at figures still being typed — nothing is saved.
+  previewInvoice: (iid, b) => apiPost(`/api/costing/invoice/${encodeURIComponent(iid)}/preview`, b),
+  saveInvoice: (iid, b) => apiPut(`/api/costing/invoice/${encodeURIComponent(iid)}`, b),
+  invoiceFormulas: () => apiGet("/api/costing/invoice-formulas"),
 };
 
 export const suppliers = {
@@ -180,6 +179,8 @@ export const options = {
   // Setup → Document columns: the columns each document hides or deletes.
   docColumns: () => apiGet("/api/options/doc-columns"),
   saveDocColumns: (rules) => apiPut("/api/options/doc-columns", { rules }),
+  // Setup → Additional settings → Supplier commission: [{supplier_id, pct}] (V-7.11.0).
+  saveCommission: (rows) => apiPut("/api/options/commission", { rows }),
 };
 
 export const reports = {
@@ -197,6 +198,10 @@ export const prices = {
   buyer: (bid, on) => apiGet(`/api/prices/buyer/${encodeURIComponent(bid)}${qs(on ? { on } : {})}`),
   saveSupplier: (b) => apiPost("/api/prices/supplier", b),
   saveBuyer: (bid, b) => apiPost(`/api/prices/buyer/${encodeURIComponent(bid)}`, b),
+  // The unified price list (V-7.11.0): what each item is costed from, for one
+  // buyer, and one save for purchase price, final FOB and margin.
+  costing: (bid) => apiGet(`/api/prices/costing/${encodeURIComponent(bid)}`),
+  saveUnified: (bid, b) => apiPost(`/api/prices/unified/${encodeURIComponent(bid)}`, b),
   // The open orders a change dated `effective` would restate (V-7.10.2).
   reach: (b) => apiPost("/api/prices/reach", b),
   history: (iid, params) => apiGet(`/api/prices/history/${encodeURIComponent(iid)}${qs(params)}`),

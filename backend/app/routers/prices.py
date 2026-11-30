@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import require
-from .. import models, schemas, prices as P
+from .. import models, schemas, calc, options, prices as P
+from .costing import get_params
 
 router = APIRouter(prefix="/api/prices", tags=["prices"])
 
@@ -189,7 +190,7 @@ def reach(body: schemas.PriceReachIn, db: Session = Depends(get_db)):
     orders" is ticked — shown before saving, never a surprise (V-7.10.2)."""
     if body.buyer_id:
         _buyer(db, body.buyer_id)
-    return P.orders_reached(db, body.item_ids, body.effective, body.buyer_id)
+    return P.orders_reached(db, body.item_ids, body.effective, body.buyer_id, body.supplier_item_ids)
 
 
 @router.post("/supplier")
@@ -373,3 +374,152 @@ def restore_version(vid: str, db: Session = Depends(get_db), user: models.User =
         _toggle(db, [v], True, user)
     _settle(db, v.scope, [v.item_id])
     return {"version": vid, "withdrawn": len(later)}
+
+
+# ---------------------------------------------------------------------------
+# The unified price list (V-7.11.0)
+# ---------------------------------------------------------------------------
+# One list per buyer: the supplier's purchase price, what a piece is estimated
+# to cost on top of it, the margin wanted, the FOB that comes to at the quoted
+# rate, the FOB actually settled on and the profit that leaves at today's rate.
+# A save writes a new purchase price to the supplier list, a final FOB to this
+# buyer's list and the margin beside it — one transaction, one date.
+
+def _pc(value: float, mode: str | None) -> float:
+    return float(value or 0) / 100 if (mode or "piece") == "100" else float(value or 0)
+
+
+@router.get("/costing/{bid}", dependencies=[Depends(_read)])
+def costing_list(bid: str, db: Session = Depends(get_db)):
+    """Per item, what its price is costed from: the purchase price and the FOB
+    in force today, its boxes per container, the barcode sheets a box uses, its
+    supplier's commission and the margin last used — and the estimate those
+    give (calc.price_estimate). The screen re-works the estimate as figures are
+    typed (lib/priceCosting.js); this is the same arithmetic."""
+    _buyer(db, bid)
+    params = get_params(db)
+    commission = options.commission_map(db)
+    rank = options.item_rank(db)
+    items = sorted(db.query(models.Item).all(), key=lambda it: rank(it))
+    by_id = {i.id: i for i in items}
+    sup = P._load(db, "supplier", by_id)
+    buy = P._load(db, "buyer", by_id, bid)
+    margins = {m.item_id: m.margin_pct for m in db.query(models.PriceMargin).filter_by(buyer_id=bid).all()}
+    rows = []
+    for it in items:
+        s = P.supplier_price(it, sup.get(it.id, []))
+        cur = P.pick(buy.get(it.id, []))
+        b = P.buyer_price(it, sup.get(it.id, []), buy.get(it.id, []))
+        fob = b or s
+        pct = float(commission.get(it.supplier_id, 0.0) or 0.0)
+        margin = margins.get(it.id)
+        bpc, src = calc.boxes_per_container(it)
+        est = calc.price_estimate(_pc(s["unit_value"], s["value_mode"]), it, params, pct, margin or 0.0,
+                                  _pc(fob["unit_fob100"], fob["fob_mode"]))
+        rows.append({
+            "item_id": it.id, "supplier_id": it.supplier_id, "gd": it.gd or "", "code": it.code or "",
+            "packing": int(it.packing or 0), "boxes_per_container": bpc, "bpc_from": src,
+            "sheets_per_box": calc.sheets_per_box(it), "commission_pct": pct, "margin_pct": margin,
+            "unit_value": s["unit_value"], "value_mode": s["value_mode"],
+            "unit_fob100": fob["unit_fob100"], "fob_mode": fob["fob_mode"],
+            "fob_own": b is not None,
+            "price_from": it.price_from, "fob_effective": (cur.effective or None) if cur is not None and b is not None else None,
+            "estimate": est,
+        })
+    return {"buyer_id": bid, "today": P.today_iso(), "params": params.model_dump(),
+            "commission": commission, "rows": rows}
+
+
+@router.post("/unified/{bid}")
+def save_unified(bid: str, body: schemas.UnifiedPricesIn, db: Session = Depends(get_db),
+                 user: models.User = Depends(_write)):
+    """New purchase prices, final FOBs for this buyer and the margins they were
+    costed at, all holding from `effective`. A figure that is already the one
+    in force that day is not a change. Orders placed from that day on and still
+    open are restated when `apply_to_orders` says so — a new purchase price on
+    every buyer's, a new FOB on this buyer's."""
+    _buyer(db, bid)
+    day = _effective(body.effective)
+    wanted = {r.item_id: r for r in body.rows}
+    items = {i.id: i for i in db.query(models.Item).filter(models.Item.id.in_(list(wanted))).all()}
+    missing = [i for i in wanted if i not in items]
+    if missing:
+        raise HTTPException(404, f"Item {missing[0]} not found")
+    sup = P._load(db, "supplier", items)
+    buy = P._load(db, "buyer", items, bid)
+
+    sup_changes, fob_changes = [], []
+    for iid, r in wanted.items():
+        it = items[iid]
+        if r.unit_value is not None:
+            was = P.supplier_price(it, sup.get(iid, []), day)
+            new = {**was, "unit_value": float(r.unit_value)}
+            if not _same(was, new):
+                sup_changes.append((it, new))
+        if r.unit_fob100 is not None:
+            base = P.supplier_price(it, sup.get(iid, []), day)
+            now_price = P.buyer_price(it, sup.get(iid, []), buy.get(iid, []), day) or base
+            new = {"unit_value": now_price["unit_value"], "value_mode": now_price["value_mode"],
+                   "unit_fob100": float(r.unit_fob100), "fob_mode": now_price["fob_mode"]}
+            if abs(now_price["unit_fob100"] - new["unit_fob100"]) > 1e-9:
+                fob_changes.append((it, new))
+
+    margins = {m.item_id: m for m in db.query(models.PriceMargin)
+               .filter(models.PriceMargin.buyer_id == bid, models.PriceMargin.item_id.in_(list(wanted))).all()}
+    margin_moves = []
+    for iid, r in wanted.items():
+        have = margins.get(iid)
+        if r.clear_margin:
+            if have is not None:
+                margin_moves.append((iid, None))
+        elif r.margin_pct is not None and (have is None or abs(have.margin_pct - float(r.margin_pct)) > 1e-9):
+            margin_moves.append((iid, float(r.margin_pct)))
+
+    touched = {it.id for it, _ in sup_changes} | {it.id for it, _ in fob_changes} | {i for i, _ in margin_moves}
+    if not touched:
+        return {"changed": 0, "purchase": 0, "fob": 0, "margins": 0, "items": [], "repriced": 0, "pos": []}
+
+    now, who = datetime.utcnow(), _who(user)
+    sup_ids = [it.id for it, _ in sup_changes]
+    if sup_changes:
+        P.freeze_snapshots(db, sup_ids)
+        P.ensure_baselines(db, [it for it, _ in sup_changes], sup)
+        rev = models.PriceRevision(scope="supplier", effective=day, note=body.note.strip(),
+                                   your_ref=body.your_ref.strip(), created_at=now, created_by=who)
+        db.add(rev)
+        db.flush()
+        for it, new in sup_changes:
+            db.add(models.PriceVersion(revision_id=rev.id, scope="supplier", item_id=it.id, effective=day,
+                                       mode="set", active=True, created_at=now, created_by=who, **new))
+        P.refresh_masters(db, sup_ids)
+    fob_ids = [it.id for it, _ in fob_changes]
+    if fob_changes:
+        rev = models.PriceRevision(scope="buyer", buyer_id=bid, effective=day, note=body.note.strip(),
+                                   created_at=now, created_by=who)
+        db.add(rev)
+        db.flush()
+        for it, new in fob_changes:
+            db.add(models.PriceVersion(revision_id=rev.id, scope="buyer", buyer_id=bid, item_id=it.id,
+                                       effective=day, mode="manual", margin_pct=None, active=True,
+                                       created_at=now, created_by=who, **new))
+    for iid, pct in margin_moves:
+        have = margins.get(iid)
+        if pct is None:
+            db.delete(have)
+        elif have is None:
+            db.add(models.PriceMargin(buyer_id=bid, item_id=iid, margin_pct=pct, updated_at=now, updated_by=who))
+        else:
+            have.margin_pct, have.updated_at, have.updated_by = pct, now, who
+    db.flush()
+
+    updated, pos = 0, set()
+    if body.apply_to_orders:
+        for res in (P.reprice_orders(db, sup_ids, day) if sup_ids else None,
+                    P.reprice_orders(db, fob_ids, day, buyer_id=bid) if fob_ids else None):
+            if res:
+                updated += res["updated"]
+                pos.update(res["pos"])
+    db.commit()
+    return {"changed": len(touched), "purchase": len(sup_changes), "fob": len(fob_changes),
+            "margins": len(margin_moves), "items": sorted(touched), "effective": day,
+            "repriced": updated, "pos": sorted(pos)}

@@ -154,8 +154,10 @@ export const DOC_GROUPS = [
      both heads. A paper may belong to more than one head: the command palette
      and the whole-library bundle each count a shared document once. */
   { k: "PRE", t: "Pre-Shipment Reports", hint: "Everything customs needs before loading", docs: ["12", "13", "14", "15", "16", "16A", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "26A", "27", "28", "29"] },
-  { k: "POST", t: "Post Shipment Reports", hint: "Sent after the container sails, incl. bill regularisation for the bank", docs: ["30", "31", "32", "33", "34", "40"] },
-  { k: "OTH", t: "Other Reports", hint: "Costing, supplier details and balance registers", docs: ["35", "23", "38", "36", "37", "39"] },
+  /* Costing (35) closes the Post Shipment set (V-7.11.0): it is opened with the
+     invoice picked at the head of the page, after the bank's regularisation. */
+  { k: "POST", t: "Post Shipment Reports", hint: "Sent after the container sails, incl. bill regularisation for the bank — and the container's costing", docs: ["30", "31", "32", "33", "34", "40", "35"] },
+  { k: "OTH", t: "Other Reports", hint: "Supplier details and balance registers", docs: ["23", "38", "36", "37", "39"] },
 ];
 
 /* Every paper's name, by the number the code (and the links and the saved
