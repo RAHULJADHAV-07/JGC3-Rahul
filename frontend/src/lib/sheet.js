@@ -150,6 +150,14 @@ const FML_FN = {
   ROUNDUP: (n, d = 0) => Math.sign(n) * Math.ceil(Math.abs(n) * 10 ** d - 1e-9) / 10 ** d,
   ROUNDDOWN: (n, d = 0) => Math.sign(n) * Math.floor(Math.abs(n) * 10 ** d + 1e-9) / 10 ** d,
 };
+/* Worked out by a small parser of its own — numbers, + - * / ^, the
+   comparisons (= <> < > <= >=), brackets and the functions above — and never
+   handed to the browser as code. The app's Content-Security-Policy
+   (script-src 'self', no 'unsafe-eval') forbids `new Function`; it used to
+   be, the browser refused it, and every Delivered % on the PO summary PDF and
+   Word printed 0.0 while the Excel, which works it out itself, was right
+   (V-7.11.1). */
+const FML_TOKEN = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]+)|(<>|<=|>=|[-+*/^(),=<>]))/y;
 function evalFormula(tpl, valueOf) {
   let bad = false;
   const expr = String(tpl).replace(/^=/, "").replace(/\{(\w+)\}/g, (_, k) => {
@@ -157,14 +165,68 @@ function evalFormula(tpl, valueOf) {
     if (!Number.isFinite(n)) bad = true;
     return `(${Number.isFinite(n) ? n : 0})`;
   });
-  // Numbers, operators, brackets, commas and the functions above — nothing else.
-  const names = expr.match(/[A-Za-z_]+/g) || [];
-  if (bad || names.some((w) => !FML_FN[w.toUpperCase()])) return null;
-  const js = expr.replace(/<>/g, "!=").replace(/([^<>!=])=(?!=)/g, "$1==")
-    .replace(/[A-Za-z_]+/g, (w) => `F.${w.toUpperCase()}`);
+  if (bad) return null;
+
+  // Tokens: numbers, function names and operators — anything else and it is no formula of ours.
+  const toks = [];
+  FML_TOKEN.lastIndex = 0;
+  while (FML_TOKEN.lastIndex < expr.length) {
+    const at = FML_TOKEN.lastIndex;
+    const m = FML_TOKEN.exec(expr);
+    if (!m) { if (/^\s*$/.test(expr.slice(at))) break; return null; }
+    if (m[1] != null) toks.push({ n: Number(m[1]) });
+    else if (m[2] != null) toks.push({ fn: m[2].toUpperCase() });
+    else toks.push({ op: m[3] });
+  }
+
+  let i = 0;
+  const peek = () => toks[i] || {};
+  const eat = (op) => { if (peek().op !== op) throw new Error(`expected ${op}`); i += 1; };
+  const CMP = {
+    "=": (a, b) => a === b, "<>": (a, b) => a !== b, "<": (a, b) => a < b,
+    ">": (a, b) => a > b, "<=": (a, b) => a <= b, ">=": (a, b) => a >= b,
+  };
+  const primary = () => {
+    const t = toks[i++];
+    if (!t) throw new Error("end of formula");
+    if (t.n != null) return t.n;
+    if (t.op === "(") { const v = cmp(); eat(")"); return v; }
+    if (t.fn) {
+      const fn = FML_FN[t.fn];
+      if (!fn) throw new Error(`unknown function ${t.fn}`);
+      eat("(");
+      const args = [];
+      if (peek().op !== ")") { args.push(cmp()); while (peek().op === ",") { i += 1; args.push(cmp()); } }
+      eat(")");
+      return fn(...args);
+    }
+    throw new Error(`unexpected ${t.op}`);
+  };
+  const unary = () => {
+    if (peek().op === "-") { i += 1; return -unary(); }
+    if (peek().op === "+") { i += 1; return unary(); }
+    const b = primary();
+    if (peek().op === "^") { i += 1; return b ** unary(); }
+    return b;
+  };
+  const mul = () => {
+    let v = unary();
+    while (peek().op === "*" || peek().op === "/") v = toks[i++].op === "*" ? v * unary() : v / unary();
+    return v;
+  };
+  const add = () => {
+    let v = mul();
+    while (peek().op === "+" || peek().op === "-") v = toks[i++].op === "+" ? v + mul() : v - mul();
+    return v;
+  };
+  function cmp() {
+    let v = add();
+    while (CMP[peek().op]) { const f = CMP[toks[i++].op]; v = f(v, add()) ? 1 : 0; }
+    return v;
+  }
   try {
-    // eslint-disable-next-line no-new-func
-    const n = Number(new Function("F", `return (${js});`)(FML_FN));
+    const n = Number(cmp());
+    if (i !== toks.length) return null;
     return Number.isFinite(n) ? n + 0 : null;      // never a "-0"
   } catch (e) { return null; }
 }
@@ -193,7 +255,10 @@ export function gridToHtml(columns, rows, opts = {}) {
   const fmt = (c, r, i) => {
     if (c.text) return esc(c.text(r, i));
     if (c.v || (c.fml && !c.f)) {
-      const n = Number(valueOf(c, r, i));
+      // A figure that could not be worked out stays blank — Number(null) is 0,
+      // and a 0.0 there reads as a fact.
+      const raw = valueOf(c, r, i);
+      const n = raw == null || raw === "" ? NaN : Number(raw);
       if (!Number.isFinite(n)) return "";
       const d = places(c.t);
       const s = n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });

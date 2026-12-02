@@ -753,7 +753,11 @@ export const PREVIEW_CSS = `
 
   /* 34 · Container weight declaration — their forwarder's typed form, on no
      letterhead, so it previews as their file sets it. */
-  .docprev .cwd{font-family:Calibri,Arial,sans-serif;font-size:13px;color:#000;line-height:1.2;}
+  /* An A4 sheet's width. The paper on screen is as wide as what it holds
+     (max-content), and the notes are one long line each — left to size
+     itself, the form ran thousands of pixels wide and was scaled down to a
+     sliver of a line (V-7.11.1). */
+  .docprev .cwd{font-family:Calibri,Arial,sans-serif;font-size:13px;color:#000;line-height:1.2;width:760px;}
   .docprev .cwd .ttl{font-size:23px;font-weight:700;text-align:center;margin:0 0 16px;}
   .docprev .cwd table.cwt{width:100%;border-collapse:collapse;margin:0 0 12px;table-layout:fixed;}
   .docprev .cwd table.cwt td{border:1px solid #000;padding:3px 6px;vertical-align:top;font-size:13px;word-break:break-word;}

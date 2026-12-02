@@ -968,3 +968,48 @@ test("the costing paper prints the API's figures, a total row, and only what it 
   // Another invoice's costing is never printed against this one.
   assert.doesNotMatch(B_35({ inv: { ...inv, id: "other" }, costing, supplierId: "" }).html, /TOTAL/);
 });
+
+/* ---------------------------------------------------------------- V-7.11.1 */
+import { gridToHtml } from "../src/lib/sheet.js";
+import { transportInfo } from "../src/lib/docs/common.js";
+import { PREVIEW_CSS as PREVIEW_CSS_712 } from "../src/lib/docs/index.js";
+
+test("PO summary PDF / Word: Delivered % is worked out where the browser forbids eval", () => {
+  // The app's CSP has no 'unsafe-eval': a formula handed to Function throws there.
+  const real = globalThis.Function;
+  globalThis.Function = function () { throw new EvalError("unsafe-eval"); };
+  try {
+    const cols = [
+      { h: "Boxes ordered", key: "ordered", t: "int", v: (p) => p.ordered, sum: true },
+      { h: "Boxes received", key: "recd", t: "int", v: (p) => p.completed, sum: true },
+      { h: "Delivered %", key: "pct", t: "num1", fml: "IF({ordered}=0,0,{recd}*100/{ordered})" },
+      { h: "x", key: "x", t: "num1", fml: "ROUNDUP({ordered}/7,0)*-0.5+2^3-(-1)" },
+      { h: "not ours", key: "bad", t: "num1", fml: "alert(1)" },
+    ];
+    const cells = (html) => [...html.matchAll(/<tr><td[^>]*>[^<]*<\/td><td[^>]*>[^<]*<\/td><td[^>]*>([^<]*)<\/td><td[^>]*>([^<]*)<\/td><td[^>]*>([^<]*)<\/td>/g)]
+      .map((m) => m.slice(1));
+    const out = cells(gridToHtml(cols, [{ ordered: 200, completed: 80 }, { ordered: 0, completed: 0 }, { ordered: 942, completed: 940 }]));
+    assert.deepEqual(out, [["40.0", "-5.5", ""], ["0.0", "9.0", ""], ["99.8", "-58.5", ""]]);
+  } finally { globalThis.Function = real; }
+});
+
+test("letter to CHA → Through: Setup's transporter for the supplier until the shipment's is saved", () => {
+  const transports = [
+    { id: "t1", name: "SHREE ROADWAYS", transportId: "27A", supplierIds: ["osw", "vp"] },
+    { id: "t2", name: "OLD STYLE", transportId: "27B", supplierId: "kir", supplierIds: [] },
+    { id: "t3", name: "PICKED ON SHIPMENT", transportId: "27C", supplierIds: [] },
+  ];
+  const ctx = (vehicles = {}, packingTransports = {}) => ({ transports, inv: { vehicles, packingTransports } });
+  assert.equal(transportInfo(ctx(), "osw").name, "SHREE ROADWAYS");
+  assert.equal(transportInfo(ctx(), "vp").name, "SHREE ROADWAYS");
+  assert.equal(transportInfo(ctx(), "kir").name, "OLD STYLE");
+  assert.equal(transportInfo(ctx(), "han").name, "—");                        // none in Setup
+  assert.equal(transportInfo(ctx({ osw: { transportId: "t3" } }), "osw").name, "PICKED ON SHIPMENT");
+  assert.equal(transportInfo(ctx({}, { osw: "t3" }), "osw").name, "PICKED ON SHIPMENT");
+  // A transporter typed on the shipment and since removed from Setup still prints.
+  assert.equal(transportInfo(ctx({ osw: { transportName: "GONE LOGISTICS" } }), "osw").name, "GONE LOGISTICS");
+});
+
+test("CWD preview is an A4 sheet's width, not as wide as its longest note", () => {
+  assert.match(PREVIEW_CSS_712, /\.docprev \.cwd\{[^}]*width:760px/);
+});

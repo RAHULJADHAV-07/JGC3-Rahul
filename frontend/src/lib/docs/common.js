@@ -1347,7 +1347,13 @@ export const poBannerList = (ctx) => {
 export function transportInfo(ctx, sid) {
   const v = (ctx.inv.vehicles || {})[sid] || {};
   const veh = v.vehicleNo || "";
-  const tid = v.transportId || (ctx.inv.packingTransports || {})[sid];
+  /* Until the shipment's vehicles are saved, the transporter Setup has against
+     the supplier stands in — the one the shipment form itself starts on — so
+     the letter to the CHA names who brings the goods ("Through") rather than
+     printing a dash (V-7.11.1). */
+  const serving = (ctx.transports || []).find((x) => (x.supplierIds?.length
+    ? x.supplierIds.includes(sid) : x.supplierId === sid));
+  const tid = v.transportId || (ctx.inv.packingTransports || {})[sid] || (v.transportName ? "" : serving?.id);
   const t = (ctx.transports || []).find((x) => x.id === tid);
   // Setup's name wins, as for suppliers and buyers: a renamed transporter prints
   // renamed. The name kept on the invoice is for one since removed from Setup.
