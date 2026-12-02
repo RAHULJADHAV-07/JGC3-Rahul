@@ -7,6 +7,15 @@
 
 export const RELEASES = [
   {
+    version: "7.11.1",
+    date: "2026-12-02",
+    notes: [
+      "Fixed: PO summary PDF and Word printed Delivered % as 0.0 on every order while the Excel had the right figures (40.0, 99.8, 100.0 …). The PDF and Word now show the same percentage as the Excel.",
+      "Letter to CHA → Delivery of Goods: the Through column names each supplier's transporter. Until the shipment's vehicles are saved, the transporter Setup → Transports has against the supplier is printed — the same one the shipment form starts on — instead of a dash.",
+      "Fixed: Post Shipment Reports → CWD showed no preview, only a thin line. The form now previews at A4 width, as it downloads.",
+    ],
+  },
+  {
     version: "7.11.0",
     date: "2026-12-01",
     notes: [
