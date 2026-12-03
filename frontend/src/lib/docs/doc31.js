@@ -242,8 +242,8 @@ export function commercialInvoiceSheets(ctx) {
 
   /* The left margin states the container, the weights, the freight terms and
      the value — the only things on the form outside the grid. */
-  const netWt = Number(s.netWt) || sum(rows, "netTotal");
-  const grossWt = Number(s.grossWt) || sum(rows, "grossTotal");
+  const netWt = sum(rows, "netTotal");
+  const grossWt = sum(rows, "grossTotal");
   const wt3 = { ...C.ctr, fmt: "0.000" };
   // The buyer's copy is in dollars only, so its margin carries no rupees.
   const AIR_ST = { lbl: C.lblC, txt: C.ctr, wt: wt3, usd: { ...C.ctr, fmt: USD }, inr: C.ctr };
@@ -465,8 +465,8 @@ export function commercialInvoiceHtml(ctx) {
 
   /* The left margin carries the container, the weights, the freight terms
      and the value; the rest of it is the same frame continued. */
-  const netWt = Number(s.netWt) || sum(rows, "netTotal");
-  const grossWt = Number(s.grossWt) || sum(rows, "grossTotal");
+  const netWt = sum(rows, "netTotal");
+  const grossWt = sum(rows, "grossTotal");
   const AIR_FMT = { lbl: (v) => v, txt: (v) => v, wt: (v) => Number(v || 0).toFixed(3), usd: (v) => ciUsd(v), inr: (v) => v };
   const margin = air
     ? Object.fromEntries(airMargin(ctx, rows, fobAll, { inr: false, ...(one ? { at: AIR_MARGIN_ONE } : {}) }).map(([i, v, k]) => [i, AIR_FMT[k](v)]))

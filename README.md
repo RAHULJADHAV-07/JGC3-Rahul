@@ -222,13 +222,21 @@ cannot disagree.
 (one container): its charges — barcode ₹/sheet, carton ₹/box, transport,
 other/FCL, bank, Tata AIG, COO — and its own realisation rate are kept on the
 invoice (`invoices.costing`). Transport, other, bank, Tata AIG and COO are
-spread over the lines by pieces; commission comes from Setup → Additional
-settings → Supplier commission (Hansa 3 % until the board is saved); profit %
-is on the purchase value. Other Reports → Price list is one list per buyer:
+spread over the lines by pieces; commission is each supplier's own (Setup →
+Suppliers → Commission %, V-7.12.0 — the old Additional settings board was
+carried over once), and a supplier set to Cartons: No carries no carton cost;
+profit % is on the purchase value. Other Reports → Price list is one list per buyer:
 purchase price, the estimated cost of a piece over the item's boxes per
 container (Setup → Items), margin, calculated and final FOB, actual profit —
 `calc.price_estimate`, mirrored for live typing in
 `frontend/src/lib/priceCosting.js`.
+
+**Weights and statutory numbers (V-7.12.0).** Nobody types the nett or gross
+weight: the papers work both out from the packing list, and by sea and land the
+gross is brought to the nearest 100 kg over the five heaviest lines
+(`frontend/src/lib/weights.js`) — the preview highlights the lines that moved.
+The exporter's PAN, GSTIN, IEC, LUT, RCMC and MSME numbers live under Setup →
+Statutory details (`settings` key `statutory`) and every paper reads them.
 
 Tables: `users`, `suppliers`, `buyers`, `items`, `transports`, `po_lines`,
 `invoices`, `invoice_lines`, `costing_lines`, `price_versions`,

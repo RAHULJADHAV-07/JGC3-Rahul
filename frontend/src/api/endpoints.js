@@ -179,8 +179,11 @@ export const options = {
   // Setup → Document columns: the columns each document hides or deletes.
   docColumns: () => apiGet("/api/options/doc-columns"),
   saveDocColumns: (rules) => apiPut("/api/options/doc-columns", { rules }),
-  // Setup → Additional settings → Supplier commission: [{supplier_id, pct}] (V-7.11.0).
+  // The commission is the supplier's own since V-7.12.0 (Setup → Suppliers);
+  // this board-wide save stays for anything that still sends one.
   saveCommission: (rows) => apiPut("/api/options/commission", { rows }),
+  // Setup → Statutory details: PAN, GSTIN, IEC, LUT, RCMC, MSME (V-7.12.0).
+  saveStatutory: (values) => apiPut("/api/options/statutory", { values }),
 };
 
 export const reports = {

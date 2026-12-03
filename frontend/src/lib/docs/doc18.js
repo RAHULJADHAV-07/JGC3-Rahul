@@ -263,8 +263,8 @@ export function customsInvoiceSheets(ctx) {
      the only things on the form that are not part of the grid. Keyed by how
      far down the frame each stands rather than by an absolute row, so they keep
      their place however deep the goods run. */
-  const netWt = Number(s.netWt) || sum(rows, "netTotal");
-  const grossWt = Number(s.grossWt) || sum(rows, "grossTotal");
+  const netWt = sum(rows, "netTotal");
+  const grossWt = sum(rows, "grossTotal");
   const fobUsd = sum(rows, "fobTotal");
   /* Every line of it is typed centred in the margin — the weights to three
      places and with no separators, as their sheet formats them. */
@@ -668,8 +668,8 @@ export function customsInvoiceHtml(ctx) {
      the frame, so it lands on the same row of the form as the worksheet puts
      it. Every line of it is typed centred, the weights to three places and
      with no separators, as their sheet formats them. */
-  const netWt = Number(s.netWt) || sum(rows, "netTotal");
-  const grossWt = Number(s.grossWt) || sum(rows, "grossTotal");
+  const netWt = sum(rows, "netTotal");
+  const grossWt = sum(rows, "grossTotal");
   const AIR_FMT = { lbl: [(v) => v, "k c"], txt: [(v) => v, "c"], wt: [(v) => wbFixed(v, 3), "c"],
     usd: [(v) => ciUsd(v), "c"], inr: [(v) => ciInr(v), "c"] };
   const bodyN = one ? room : ciP2Body(p2);

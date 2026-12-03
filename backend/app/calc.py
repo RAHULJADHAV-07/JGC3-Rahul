@@ -1336,12 +1336,13 @@ COSTING_FORMULAS = [
 #
 #   Purchase value   = purchase rate × pieces          (as invoiced)
 #   Barcode cost     = barcode sheets the line uses × ₹ per sheet
-#   Carton cost      = boxes × ₹ per carton
+#   Carton cost      = boxes × ₹ per carton — none on a supplier whose goods
+#                      are not packed in cartons (Setup → Suppliers, V-7.12.0)
 #   Transport, Other / FCL, Bank, Tata AIG, COO
 #                    = (container's charge ÷ container's pieces) × line's pieces
 #                      — spread by pieces, never split evenly between lines
-#   Commission       = purchase value × the supplier's % (Setup → Additional
-#                      settings → Supplier commission; none if not listed)
+#   Commission       = purchase value × the supplier's % (Setup → Suppliers
+#                      → Commission %; none if not set)
 #   Total cost       = all of the above
 #   Sales value ₹    = the line's FOB $ × the invoice's realisation rate
 #   Profit           = sales value − total cost
@@ -1384,11 +1385,17 @@ def costing_inputs(saved, params) -> dict:
     return out
 
 
+def _cartons_of(sup) -> bool:
+    """Whether a supplier's goods are costed with a carton — unset is Yes."""
+    return getattr(sup, "cartons", None) is not False
+
+
 def invoice_costing(inv, items_by_id, inputs, commission=None, rank=None, suppliers_by_id=None) -> dict:
     """Every line of `inv` costed against `inputs` (costing_inputs), with the
     totals and a supplier-wise summary. `rank` is the item sequence's sort key
     (options.item_rank), which is what puts the lines in commercial-invoice
-    order; `commission` is supplier id → %."""
+    order; `commission` is supplier id → %. A supplier set to no cartons
+    (Setup → Suppliers) carries no carton cost."""
     commission = commission or {}
     suppliers_by_id = suppliers_by_id or {}
     rate = _fin(inputs.get("realization_rate"))
@@ -1427,6 +1434,7 @@ def invoice_costing(inv, items_by_id, inputs, commission=None, rank=None, suppli
             # No labels-per-sheet on the item: its barcode cost cannot be worked out.
             "no_sheets": bool(pieces) and not int(it.type_up or 0),
             "commission_pct": float(commission.get(sid, 0.0) or 0.0),
+            "cartons": _cartons_of(suppliers_by_id.get(sid)),
         })
 
     container_pcs = sum(r["pieces"] for r in base)
@@ -1435,7 +1443,7 @@ def invoice_costing(inv, items_by_id, inputs, commission=None, rank=None, suppli
         share = (r["pieces"] / container_pcs) if container_pcs else 0.0
         row = dict(r)
         row["barcode"] = r["sheets"] * inputs["barcode_sheet"]
-        row["carton"] = r["boxes"] * inputs["carton_price"]
+        row["carton"] = r["boxes"] * inputs["carton_price"] if r["cartons"] else 0.0
         for k in COST_OVERHEADS:
             row[k] = inputs[k] * share
         row["commission"] = r["purchase"] * r["commission_pct"] / 100
@@ -1481,9 +1489,9 @@ def costing_by_supplier(rows) -> list:
 COSTING_REPORT_FORMULAS = [
     ["Purchase value (₹)", "Purchase rate × total pieces"],
     ["Barcode cost (₹)", "Barcode sheets the line uses × ₹ per sheet"],
-    ["Carton cost (₹)", "Boxes × ₹ per carton"],
+    ["Carton cost (₹)", "Boxes × ₹ per carton — none for a supplier set to no cartons (Setup → Suppliers)"],
     ["Transport, Other / FCL, Bank, Tata AIG, COO (₹)", "( Container's charge ÷ container's pieces ) × the line's pieces"],
-    ["Commission (₹)", "Purchase value × the supplier's % (Setup → Additional settings)"],
+    ["Commission (₹)", "Purchase value × the supplier's % (Setup → Suppliers → Commission %)"],
     ["Total cost (₹)", "Purchase + barcode + carton + the five shared charges + commission"],
     ["Sales value (₹)", "The line's FOB value $ × the invoice's realisation rate"],
     ["Profit (₹)", "Sales value − total cost"],
@@ -1498,6 +1506,22 @@ COSTING_REPORT_FORMULAS = [
 # its boxes per container (Setup → Items) times its pieces per box. Mirrored
 # for live typing in frontend/src/lib/priceCosting.js — keep the two in step
 # (backend/tests/test_v7110.py and scripts/test-unit.mjs check the same case).
+
+# Suppliers whose goods fill a standard container at 500 boxes (V-7.12.0):
+# Kiran, VP and Hansa — a new item of theirs starts at it, and migrate.py gave
+# it once to every item of theirs that had none. Oswin's figure is still to
+# come, so its items are left blank (the volume stands in meanwhile).
+STANDARD_BPC = 500
+_STANDARD_BPC_RE = re.compile(r"\bkiran\b|\bhansa\b|\bvp\b|^vp", re.I)
+
+
+def standard_boxes(supplier_text) -> int | None:
+    """500 for a Kiran, VP or Hansa supplier (by its code or name), else None."""
+    t = str(supplier_text or "").strip()
+    if not t or re.search(r"oswin", t, re.I):
+        return None
+    return STANDARD_BPC if _STANDARD_BPC_RE.search(t) else None
+
 
 def boxes_per_container(item) -> tuple:
     """(boxes, where from): the item's own figure, else what the box's volume
@@ -1518,9 +1542,10 @@ def sheets_per_box(item) -> float:
     return stickers_per_box(item) * float(getattr(item, "label_spoilage", 1.0) or 1.0) / type_up
 
 
-def piece_cost(purchase_pc, item, params, commission_pct=0.0) -> dict:
+def piece_cost(purchase_pc, item, params, commission_pct=0.0, cartons=True) -> dict:
     """The estimated cost of one piece, ₹: purchase plus its share of the
-    barcodes, the carton, the transport, the other charges and the commission."""
+    barcodes, the carton (none when the supplier packs without one), the
+    transport, the other charges and the commission."""
     purchase_pc = _fin(purchase_pc)
     packing = int(getattr(item, "packing", 0) or 0)
     bpc, src = boxes_per_container(item)
@@ -1528,7 +1553,7 @@ def piece_cost(purchase_pc, item, params, commission_pct=0.0) -> dict:
     out = {
         "purchase": purchase_pc,
         "barcode": (sheets_per_box(item) * _fin(params.barcode_sheet) / packing) if packing else 0.0,
-        "carton": (_fin(params.carton_price) / packing) if packing else 0.0,
+        "carton": (_fin(params.carton_price) / packing) if packing and cartons else 0.0,
         "transport": (_fin(params.transport_fcl) / container_pcs) if container_pcs else 0.0,
         "other": (_fin(params.other_fcl) / container_pcs) if container_pcs else 0.0,
         "commission": purchase_pc * _fin(commission_pct) / 100,
@@ -1538,11 +1563,11 @@ def piece_cost(purchase_pc, item, params, commission_pct=0.0) -> dict:
     return out
 
 
-def price_estimate(purchase_pc, item, params, commission_pct=0.0, margin_pct=0.0, final_fob_pc=None) -> dict:
+def price_estimate(purchase_pc, item, params, commission_pct=0.0, margin_pct=0.0, final_fob_pc=None, cartons=True) -> dict:
     """The FOB a piece should sell at — cost plus the margin, at the quoted
     rate — and, given the FOB actually settled on, the profit it really makes
     at today's rate. Both FOBs are $ per piece."""
-    c = piece_cost(purchase_pc, item, params, commission_pct)
+    c = piece_cost(purchase_pc, item, params, commission_pct, cartons)
     quoted, current = _fin(params.ex_rate), _fin(params.real_rate)
     c["fob_calc"] = (c["cost"] * (1 + _fin(margin_pct) / 100) / quoted) if quoted else 0.0
     c["actual_pct"] = (((_fin(final_fob_pc) * current - c["cost"]) * 100 / c["cost"])

@@ -120,6 +120,12 @@ def create_item(body: schemas.ItemCreate, db: Session = Depends(get_db)):
     for key, field in (("groups", "group"), ("packaging_types", "packaging_type")):
         if data.get(field) is not None:
             data[field] = options.canon(db, key, data[field])
+    # A Kiran, VP or Hansa item fills a container at 500 boxes unless told
+    # otherwise (V-7.12.0); Oswin's is left blank until its figure is known.
+    if data.get("boxes_per_container") is None and data.get("supplier_id"):
+        sup = db.get(models.Supplier, data["supplier_id"])
+        if sup is not None:
+            data["boxes_per_container"] = calc.standard_boxes(sup.code) or calc.standard_boxes(sup.name)
     obj = models.Item(**data)
     db.add(obj)
     # Its group and packaging join their lists if they are new (V-7.10.2).

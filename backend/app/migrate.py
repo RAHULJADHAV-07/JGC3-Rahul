@@ -205,6 +205,75 @@ def _backfill_line_serials(conn) -> int:
     return done
 
 
+from .calc import STANDARD_BPC, standard_boxes  # noqa: E402  (V-7.12.0)
+
+
+def _done(conn, key: str) -> bool:
+    return conn.execute(text("SELECT 1 FROM settings WHERE key = :k"), {"k": key}).first() is not None
+
+
+def _mark_done(conn, key: str) -> None:
+    conn.execute(text("INSERT INTO settings (key, value, updated_at) VALUES (:k, :v, CURRENT_TIMESTAMP)"),
+                 {"k": key, "v": json.dumps({"done": True})})
+
+
+def _backfill_supplier_commission(conn) -> int:
+    """Carry Setup → Additional settings → Supplier commission onto the
+    suppliers themselves (V-7.12.0), once. A board never saved stood for Hansa
+    at 3 %, so that is what is carried over then."""
+    key = "migr_v7120_commission"
+    if _done(conn, key):
+        return 0
+    row = conn.execute(text("SELECT value FROM settings WHERE key = 'supplier_commission'")).first()
+    sups = conn.execute(text("SELECT id, code, name, commission_pct FROM suppliers")).all()
+    rows = []
+    if row is None:
+        rows = [{"supplier_id": sid, "pct": 3.0} for sid, code, name, _ in sups
+                if "hansa" in f"{name or ''} {code or ''}".lower()]
+    else:
+        val = row[0]
+        if isinstance(val, str):
+            try:
+                val = json.loads(val)
+            except ValueError:
+                val = {}
+        rows = (val or {}).get("rows") or []
+    if not sups:
+        return 0                     # nothing to carry yet — try again next boot
+    have = {sid: pct for sid, _, _, pct in sups}
+    done = 0
+    for r in rows:
+        sid = str((r or {}).get("supplier_id") or "")
+        try:
+            pct = float(r.get("pct"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if sid in have and have[sid] is None and 0 <= pct <= 100:
+            conn.execute(text("UPDATE suppliers SET commission_pct = :p WHERE id = :i"), {"p": pct, "i": sid})
+            done += 1
+    _mark_done(conn, key)
+    return done
+
+
+def _backfill_standard_boxes(conn) -> int:
+    """Kiran, VP and Hansa items with no boxes per container are given 500,
+    once (V-7.12.0) — a figure cleared on purpose later stays cleared."""
+    key = "migr_v7120_boxes_per_container"
+    if _done(conn, key):
+        return 0
+    if conn.execute(text("SELECT 1 FROM items LIMIT 1")).first() is None:
+        return 0                     # an empty master — the item forms default it
+    sups = conn.execute(text("SELECT id, code, name FROM suppliers")).all()
+    ids = [sid for sid, code, name in sups if standard_boxes(code) or standard_boxes(name)]
+    done = 0
+    for sid in ids:
+        done += conn.execute(text(
+            "UPDATE items SET boxes_per_container = :n WHERE supplier_id = :s AND boxes_per_container IS NULL"
+        ), {"n": STANDARD_BPC, "s": sid}).rowcount or 0
+    _mark_done(conn, key)
+    return done
+
+
 def run_migrations() -> list[str]:
     """Add every model column the database is missing. Returns what it did."""
     applied: list[str] = []
@@ -250,6 +319,14 @@ def run_migrations() -> list[str]:
             numbered = _backfill_line_serials(conn)
             if numbered:
                 applied.append(f"invoice_lines.serial_from×{numbered}")
+        if {"settings", "suppliers"} <= live_tables:
+            moved = _backfill_supplier_commission(conn)
+            if moved:
+                applied.append(f"suppliers.commission_pct×{moved}")
+            if "items" in live_tables:
+                filled = _backfill_standard_boxes(conn)
+                if filled:
+                    applied.append(f"items.boxes_per_container×{filled}")
 
     if applied:
         log.info("schema migration added: %s", ", ".join(applied))

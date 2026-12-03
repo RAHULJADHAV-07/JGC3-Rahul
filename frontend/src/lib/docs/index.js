@@ -11,7 +11,7 @@ import { B_9 } from "./doc9.js";
 import { B_10 } from "./doc10.js";
 import { B_11A } from "./doc11A.js";
 import { B_11 } from "./doc11.js";
-import { B_12 } from "./doc12.js";
+import { B_12, B_12P } from "./doc12.js";
 import { B_13 } from "./doc13.js";
 import { B_14 } from "./doc14.js";
 import { B_15 } from "./doc15.js";
@@ -107,6 +107,7 @@ const B = {
   "11A": B_11A,
   "11": B_11,
   "12": B_12,
+  "12P": B_12P,
   "13": B_13,
   "14": B_14,
   "15": B_15,
@@ -147,7 +148,9 @@ const B = {
 export const DOC_GROUPS = [
   // PO Reports are raised off the purchase order itself, so they exist the
   // moment the buyer's order is entered — nothing here waits on an invoice.
-  { k: "PO", t: "PO Reports", hint: "Raised when the buyer places an order", docs: ["2", "3", "4", "5", "6"], source: "po" },
+  /* Boxes & volume opens the PO set (V-7.12.0): the pre-shipment sheet raised
+     off the order itself, up to its taxable sales in dollars (12P). */
+  { k: "PO", t: "PO Reports", hint: "Raised when the buyer places an order", docs: ["12P", "2", "3", "4", "5", "6"], source: "po" },
   { k: "SUP", t: "Suppliers' Reports", hint: "Raised when suppliers deliver boxes", docs: ["7", "8", "9", "10", "11"] },
   /* 23 · Suppliers' details is filed under Other Reports in the client's own
      menu, but it also travels with the pre-shipment set, so it is listed under
@@ -168,7 +171,7 @@ export const DOC_GROUPS = [
 export const DOC_META = {
   "2A": "Master", "2": "Barcode", "3": "Packing", "4": "Purchase", "5": "Sales", "6": "Suppliers’ PO",
   "7A": "Master (7A)", "7": "Packing", "8": "Purchase", "9": "Sales", "10": "E-way (inward)", "11A": "Delivery order", "11": "Delivery instr.",
-  "12": "Boxes & volume", "13": "Export value decl.", "14": "SCOMET", "15": "SDF", "16": "RoDTEP", "16A": "Origin decl. (air)", "17": "Proforma", "18": "Custom invoice",
+  "12": "Boxes & volume", "12P": "Boxes & volume", "13": "Export value decl.", "14": "SCOMET", "15": "SDF", "16": "RoDTEP", "16A": "Origin decl. (air)", "17": "Proforma", "18": "Custom invoice",
   "19": "Packing list", "20": "Packing itemwise", "21": "Packaging decl.", "22": "Letter to CHA", "23": "Supplier details", "24": "BL annexure",
   "25": "E-invoice", "26": "Shipping instr.", "26A": "AWB instr. (air)", "27": "VGM", "28": "Cost sheets", "29": "E-way (export)", "30": "Letter to buyer",
   "31": "Commercial invoice", "32": "Packing", "33": "Packaging decl.", "34": "CWD", "35": "Costing", "36": "Balance, supplier",
@@ -181,6 +184,7 @@ export const docTitle = (no) => DOC_META[no] || "Document";
 /* What it is called on its own — in a search, a workbook's tabs, a file — where
    a name two papers share would not say which. */
 const DOC_FULL = {
+  "12P": "Boxes & volume (PO)",
   "7": "Packing (Supplier)", "8": "Purchase (Supplier)", "9": "Sales (Supplier)",
   "32": "Packing (Buyer)", "33": "Packaging decl. (Buyer)",
 };
@@ -351,6 +355,11 @@ export const PREVIEW_CSS = `
   .docprev .amber{color:#B7791F;font-weight:700;}
   .docprev .plain td{border:none;padding:1px 8px;}
   .docprev p{font-size:12px;line-height:1.5;margin:6px 0;}
+
+  /* A line's gross weight that took a share of the rounding to the nearest
+     100 kg (lib/weights.js, V-7.12.0) — marked on screen only, so the office
+     can see which lines moved; the PDF and the Excel print it plain. */
+  .docprev .wtadj{background:#ffec99 !important;box-shadow:inset 0 0 0 1.5px #e8a400;color:#5c3c00 !important;font-weight:700;}
 
   /* 2 · Barcode and 3 · Packing are copies of the client's own workbooks, so on
      screen they keep those workbooks' look rather than the app's: Arial on a

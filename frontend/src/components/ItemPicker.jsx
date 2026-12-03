@@ -16,9 +16,14 @@ import { boxesExact } from "../lib/format.js";
 
    Search and the supplier filter narrow the list; what has already been typed
    is held against the whole master, so narrowing the list never loses a
-   quantity you entered before you changed the filter. */
+   quantity you entered before you changed the filter.
+
+   Given `pendingOf(itemId, boxes)` (edit invoice, V-7.12.1), each product
+   says what it still owes — "N still pending · PO …", counting down as boxes
+   are typed — and each box names the orders it clears, as record packing
+   does. */
 export default function ItemPicker({
-  onAdd, chosen = [], unit = "pieces", where = "on this order", maxHeight = 320,
+  onAdd, chosen = [], unit = "pieces", where = "on this order", maxHeight = 320, pendingOf,
 }) {
   const [q, setQ] = useState("");
   const [sup, setSup] = useState("");
@@ -37,6 +42,18 @@ export default function ItemPicker({
   const pieces = unit === "pieces";
 
   const setQty = (id, v) => setQtys((p) => ({ ...p, [id]: v }));
+  const typedOf = (id) => Math.max(0, Math.floor(Number(qtys[id]) || 0));
+  /* One product's tag: what its suppliers' items still owe between them. */
+  const owedOf = (g) => {
+    let boxes = 0;
+    const pos = new Set();
+    g.variants.forEach((v) => {
+      const p = pendingOf(v.item_id, chosen.includes(v.item_id) ? 0 : typedOf(v.item_id));
+      boxes += p.boxes;
+      p.pos.forEach((po) => pos.add(po));
+    });
+    return { boxes, pos: [...pos] };
+  };
 
   const picked = useMemo(() => {
     const out = [];
@@ -77,23 +94,29 @@ export default function ItemPicker({
                 : <>Try the GD code, the item code, the supplier, or part of the description.</>}
             </Empty>
           )}>
-        {groups.map((g, i) => (
+        {groups.map((g, i) => {
+          const owed = pendingOf ? owedOf(g) : null;
+          return (
           <div key={g.key} style={{ padding: "11px 14px", borderTop: i ? "1px solid var(--border)" : "none" }}>
-            <div className="row" style={{ marginBottom: 8 }}>
+            <div className="row wrap" style={{ marginBottom: 8 }}>
               <Mono>{g.gd}</Mono>
               <span style={{ fontSize: 12.5, fontWeight: 650, color: "var(--ink)", whiteSpace: "pre-line" }}>{g.description}</span>
               <span className="grow" />
               <span style={{ fontSize: 11, color: "var(--faint)" }}>
                 {g.mixed_packing ? "packing varies by supplier" : `${g.packing} ${g.uom === "MTR" ? "m" : "pcs"} / box`}
               </span>
+              {owed && (owed.boxes
+                ? <Pill tone="amber">{owed.boxes} still pending{owed.pos.length ? ` · PO ${owed.pos.join(", ")}` : ""}</Pill>
+                : <Pill tone="green"><Check size={11} /> clear</Pill>)}
             </div>
             <div className="stack-sm">
               {g.variants.map((v, si) => {
                 const already = chosen.includes(v.item_id);
                 const n = Number(qtys[v.item_id]) || 0;
+                const fifo = pendingOf && !already && n > 0 ? pendingOf(v.item_id, typedOf(v.item_id)) : null;
                 return (
-                  <div key={v.item_id} className="row" style={{ justifyContent: "space-between", gap: 10 }}>
-                    <span className="row" style={{ minWidth: 0, gap: 8 }}>
+                  <div key={v.item_id} className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                    <span className="row" style={{ minWidth: 0, gap: 8, paddingTop: 5 }}>
                       <Pill tone={si ? "" : "teal"}>{supCode(v.supplier_id)}</Pill>
                       <span style={{ fontSize: 11.5, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {supName(v.supplier_id)}{g.mixed_packing ? ` · ${v.packing}/box` : ""}
@@ -102,6 +125,7 @@ export default function ItemPicker({
                     {already ? (
                       <Pill tone="green"><Check size={11} /> {where}</Pill>
                     ) : (
+                      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
                       <span className="row" style={{ gap: 8 }}>
                         {/* Pieces to boxes, undivided, exactly as the order
                             form shows it: 2000 at 2800 to a box is 0.71 of
@@ -115,13 +139,26 @@ export default function ItemPicker({
                           placeholder="0" aria-label={`${pieces ? "Pieces" : "Boxes"} from ${supCode(v.supplier_id)}`}
                           value={qtys[v.item_id] || ""} onChange={(val) => setQty(v.item_id, val)} />
                       </span>
+                      {/* The orders these boxes would clear, oldest first. */}
+                      {fifo?.legs.length > 0 && (
+                        <span className="fifo-tag">
+                          <Pill tone="green">Cleared : {fifo.legs.map((l) => `PO ${l.po}(${l.boxes})`).join(", ")}</Pill>
+                        </span>
+                      )}
+                      {fifo?.spare > 0 && (
+                        <span className="fifo-tag">
+                          <Pill tone="amber">{fifo.spare} box{fifo.spare === 1 ? "" : "es"} beyond what is on order</Pill>
+                        </span>
+                      )}
+                      </span>
                     )}
                   </div>
                 );
               })}
             </div>
           </div>
-        ))}
+          );
+        })}
         </ResultState>
       </div>
 

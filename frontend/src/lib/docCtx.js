@@ -8,18 +8,10 @@ import { cleanPack, itemPack, packKind } from "./packaging.js";
    layouts stay identical. It speaks camelCase; the API speaks snake_case.
    Rather than touch 40 builders, everything is translated here, once. */
 
-export const EXPORTER = {
-  name: "JAIKVIN GLOBAL",
-  sub: "Merchant Exporters",
-  addr: "A-101, Rajshree Royale, Navroji Lane, Ghatkopar (W), MUMBAI-400 086. Maharashtra (State Code : 27)",
-  tel: "9987122600",
-  email: "aalok.shah@jaikvinglobal.com",
-  iec: "AVIPS4808H",
-  gstin: "27AVIPS4808H1Z8",
-  gstinSince: "20.01.2021",
-  pan: "AVIPS4808H",
-  origin: "INDIA",
-};
+/* The exporter and its registration numbers — lib/exporter.js, kept free of
+   React so the unit tests can read it. */
+export { EXPORTER, exporterOf } from "./exporter.js";
+import { exporterOf } from "./exporter.js";
 
 /* `hidden` is the set of item fields unticked under Setup → Items. The
    papers blank the ones that are pure identity (OSWIN, GL, bar code); see
@@ -176,7 +168,7 @@ export const docOrderLines = (poLines, itemsById) =>
    (lib/docColumns.js rulesByDoc). */
 export function docCtx({
   invoice, items = [], buyers = [], suppliers = [], poLines = [], transports = [], invoices = [],
-  supplierId = "", sequence, groups, hidden, colRules, packRule,
+  supplierId = "", sequence, groups, hidden, colRules, packRule, statutory,
 }) {
   const docItems = items.map((i) => docItem(i, hidden, packRule));
   const byId = Object.fromEntries(docItems.map((i) => [i.id, i]));
@@ -194,7 +186,7 @@ export function docCtx({
     invoices: invoices.map(docInvoice),
     SUPPLIERS: sups,
     BUYERS: buyers.map(docBuyer),
-    EXPORTER,
+    EXPORTER: exporterOf(statutory),
     transports: transports.map(docTransport),
     supCode: (id) => sups.find((s) => s.id === id)?.code || "—",
   };
@@ -211,13 +203,16 @@ export function docCtx({
    that number as the order reference. */
 export function poCtx({
   po, items = [], buyers = [], suppliers = [], poLines = [], transports = [],
-  supplierId = "", sequence, groups, hidden, colRules, supplierRefs = [], packRule,
+  supplierId = "", sequence, groups, hidden, colRules, supplierRefs = [], packRule, statutory,
 }) {
   const docItems = items.map((i) => docItem(i, hidden, packRule));
   const byId = Object.fromEntries(docItems.map((i) => [i.id, i]));
   const all = (poLines || []).filter((r) => r.po === po);
   const poDate = all.reduce((min, r) => (!min || r.date < min ? r.date : min), null);
-  const sups = suppliers.map(docSupplier).map((s) => ({ ...s, yourReference: refOn(supplierRefs, s.id, poDate) || s.yourReference }));
+  /* "Your Ref" comes off the price list alone (V-7.12.0): the reference given
+     with the supplier's latest rate change dated on or before the order. Setup
+     → Suppliers no longer keeps one of its own. */
+  const sups = suppliers.map(docSupplier).map((s) => ({ ...s, yourReference: refOn(supplierRefs, s.id, poDate) }));
   // Narrowed to one supplier, the order is that supplier's lines of it.
   const mine = supplierId ? all.filter((r) => byId[r.item_id]?.supplierId === supplierId) : all;
   const date = all.reduce((min, r) => (!min || r.date < min ? r.date : min), null);
@@ -241,7 +236,7 @@ export function poCtx({
     invoices: [],
     SUPPLIERS: sups,
     BUYERS: buyers.map(docBuyer),
-    EXPORTER,
+    EXPORTER: exporterOf(statutory),
     transports: transports.map(docTransport),
     supCode: (id) => sups.find((s) => s.id === id)?.code || "—",
   };

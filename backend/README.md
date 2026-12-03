@@ -222,7 +222,8 @@ before writing, so the log is evidence rather than another place secrets live.
 | Reports | `/api/reports/item-detail`, `/api/reports/balance` |
 | Costing | `/api/costing/invoice/{id}` (GET; `/preview` POST; PUT saves the invoice's charges and realisation rate), `/invoice-formulas`, `/params` (the price list's dashboard) |
 | Price list | `/api/prices/costing/{buyer}` (per item: what a piece is costed from), `/unified/{buyer}` (purchase price, final FOB and margin in one save), `/supplier`, `/buyer/{id}`, `/reach`, `/history/{item}`, `/revisions` |
-| Supplier commission | `/api/options/commission` (PUT `{rows: [{supplier_id, pct}]}`; read with `/api/options`) |
+| Supplier commission | kept on the supplier since V-7.12.0 (`commission_pct`, with `cartons` Yes/No) — `/api/suppliers`; `/api/options/commission` still reads and writes the same figures |
+| Statutory details | `/api/options/statutory` (PUT `{values: {pan, gstin, gstin_since, iec, lut_no, lut_date, rcmc_no, rcmc_date, msme_no}}`; read with `/api/options` as `statutory`) |
 
 ## Tests
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Truck, Package, Wallet, Anchor, MapPin, Landmark, ListOrdered, Plus, Pencil, Trash2, Check, X,
-  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, RotateCcw, AlertTriangle, Layers, Ruler, FolderTree, Percent,
+  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, RotateCcw, AlertTriangle, Layers, Ruler, FolderTree,
 } from "lucide-react";
 import {
   Card, CardHead, Btn, Field, Input, Pill, Mono, Note, Empty, Spinner, ErrorState, Modal, Seg, Select, NumberInput,
@@ -38,10 +38,10 @@ const LISTS = [
     hint: "Offered on the shipment details and on record packing." },
   { key: "ports_loading", title: "Port of loading", icon: Anchor, eg: "e.g. NHAVA SHEVA-MUMBAI (INDIA)",
     hint: "Where the goods are loaded — a sea port, an air cargo terminal or a land border. Offered on shipments of the modes ticked." },
-  { key: "groups", title: "Groups", icon: FolderTree, eg: 'e.g. 63 MM (2")', itemField: "group",
-    hint: "The Group each item belongs to — picked from this list on the item form (Setup → Items). Correcting a name here renames it on every item in it. The papers read the name: a size such as 25 MM (1\") opens its own band on the supplier sheets and sorts by bore; GRN / NYLON, MOULDED, M/F and CORRUGATED decide which table an item prints in." },
   { key: "ports_ship_to", title: "Ship to port", icon: MapPin, eg: "e.g. FREMANTLE",
     hint: "Offered on shipments of the modes ticked — a buyer's own ports (Setup → Buyers) come first. Removing one takes it off the buyers too." },
+  { key: "groups", title: "Groups", icon: FolderTree, eg: 'e.g. 63 MM (2")', itemField: "group",
+    hint: "The Group each item belongs to — picked from this list on the item form (Setup → Items). Correcting a name here renames it on every item in it. The papers read the name: a size such as 25 MM (1\") opens its own band on the supplier sheets and sorts by bore; GRN / NYLON, MOULDED, M/F and CORRUGATED decide which table an item prints in." },
 ];
 
 /* The small turning circle every Setup save shows on whatever it is saving. */
@@ -162,7 +162,7 @@ function ListCard({ cfg, values, modes, counts }) {
 
   return (
     <Card className="opt-card">
-      <CardHead icon={cfg.icon} title={cfg.title}>
+      <CardHead icon={cfg.icon} title={cfg.title} hint={cfg.hint}>
         {busy && <span className="opt-saving" role="status"><Spin /> Saving…</span>}
         <Pill>{values.length}</Pill>
       </CardHead>
@@ -181,7 +181,6 @@ function ListCard({ cfg, values, modes, counts }) {
               onToggle={(k) => setDraftModes((m) => flip(m, k))} />
           </div>
         )}
-        <div className="opt-hint">{cfg.hint}</div>
         {unset.length > 0 && (
           <Note tone="amber" icon={AlertTriangle}>
             {unset.length === 1 ? "One entry was" : `${unset.length} entries were`} added before modes of transport existed
@@ -331,13 +330,12 @@ function BanksCard({ banks, m }) {
 
   return (
     <Card className="opt-card opt-wide">
-      <CardHead icon={Landmark} title="Banks">
+      <CardHead icon={Landmark} title="Banks" hint="The account export proceeds are routed through — picked on the shipment details and on record packing.">
         {busy && <span className="opt-saving" role="status"><Spin /> Saving…</span>}
         <Pill>{banks.length}</Pill>
         <Btn size="sm" icon={Plus} onClick={() => setForm({})}>Add bank account</Btn>
       </CardHead>
       <div className="opt-body">
-        <div className="opt-hint">The account export proceeds are routed through — picked on the shipment details and on record packing.</div>
         {banks.length ? (
           <div className="bank-grid">
             {banks.map((b) => (
@@ -390,13 +388,9 @@ function SequenceCard({ sequence, defaults, suppliers, counts, m }) {
 
   return (
     <Card className="opt-card">
-      <CardHead icon={ListOrdered} title="Supplier sequence" />
+      <CardHead icon={ListOrdered} title="Supplier sequence"
+        hint="The order items are listed in on every report and download when “All suppliers” is chosen, and the order record packing numbers cartons in. Oswin sorts by bore — 15 MM, 20 MM, 25 MM … A supplier added under Suppliers joins the end." />
       <div className="opt-body">
-        <div className="opt-hint">
-          The order items are listed in on every report and download when “All suppliers” is chosen,
-          and the order record packing numbers cartons in. Oswin sorts by bore — 15 MM, 20 MM, 25 MM …
-          A supplier added under Suppliers joins the end.
-        </div>
         <ol className="seq-list">
           {list.map((k, i) => (
             <li key={k} className="seq-item">
@@ -576,6 +570,7 @@ function RangeGroupsModal({ range, short, empty, saved, categories, m, onClose }
 
   return (
     <Modal title={`Item groups · ${short}`} icon={Layers} onClose={onClose}
+      hint="Each block prints as a table of its own, in this order, on the order and invoice summaries and on every download. Anything no group names stays in “Everything else”. Inside a group, “As listed” prints the categories in the order shown; “By size” mixes them in the range's own order (Oswin by bore)."
       footer={<>
         <Btn size="sm" variant="ghost" icon={RotateCcw} disabled={isDefault} onClick={() => setBlocks(clone(rangeBlocks(range, DEFAULT_GROUPS)))}>
           Reset to default
@@ -588,12 +583,6 @@ function RangeGroupsModal({ range, short, empty, saved, categories, m, onClose }
         </div>
       </>}>
       <div className="stack-sm">
-        <div className="opt-hint">
-          Each block prints as a table of its own, in this order, on the order and invoice summaries and
-          on every download. Anything no group names stays in “Everything else”. Inside a group, “As
-          listed” prints the categories in the order shown; “By size” mixes them in the range's own
-          order (Oswin by bore).
-        </div>
         {empty && <Note tone="amber" icon={AlertTriangle}>No items for {short} yet — groups set here apply to its items once they are added.</Note>}
         <ol className="grp-list">
           {blocks.map((g, i) => (
@@ -624,12 +613,9 @@ function ItemGroupsCard({ saved, sequence, suppliers, categories, counts, m }) {
 
   return (
     <Card className="opt-card">
-      <CardHead icon={Layers} title="Item groups" />
+      <CardHead icon={Layers} title="Item groups"
+        hint="Split a supplier's range into blocks that print as tables of their own. A category is the letters a GD code starts with (PE, PMF, PFH …). Click a range to change its groups." />
       <div className="opt-body">
-        <div className="opt-hint">
-          Split a supplier's range into blocks that print as tables of their own. A category is the
-          letters a GD code starts with (PE, PMF, PFH …). Click a range to change its groups.
-        </div>
         <ol className="seq-list">
           {sequence.map((r) => {
             const blocks = rangeBlocks(r, saved);
@@ -712,14 +698,9 @@ function PackRuleCard({ types, rules, m }) {
 
   return (
     <Card className="opt-card">
-      <CardHead icon={Ruler} title="Packaging by length" />
+      <CardHead icon={Ruler} title="Packaging by length"
+        hint="Give a packaging type a length and goods longer than it travel in that type. Several types can have one — the longest length an item passes wins. Leave a type blank and it is not used by length. Items within every length go as Setup → Items says (Cartons unless set). A line on an order or an invoice can still be set otherwise, under the line itself." />
       <div className="opt-body">
-        <div className="opt-hint">
-          Give a packaging type a length and goods longer than it travel in that type. Several types can have one —
-          the longest length an item passes wins. Leave a type blank and it is not used by length. Items within every
-          length go as Setup → Items says (Cartons unless set). A line on an order or an invoice can still be set
-          otherwise, under the line itself.
-        </div>
         <div className="pk-rules">
           {typed.map((x) => {
             const r = reach?.[x.type.toLowerCase()];
@@ -770,91 +751,8 @@ function PackRuleCard({ types, rules, m }) {
   );
 }
 
-/* ---- Supplier commission (V-7.11.0) ----------------------------------------
-   The suppliers whose goods carry a buying commission, each with its
-   percentage of the purchase value: Hansa at 3 means 3 % on every Hansa line.
-   Post Shipment → Costing charges it line by line; the price list adds it to
-   the cost of a piece. A supplier not on the board carries none. */
-const pctOk = (v) => String(v ?? "").trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100;
-
-function CommissionCard({ rows, suppliers, m }) {
-  const toast = useToast();
-  const sups = suppliers || [];
-  const fromSaved = () => (rows || []).map((r) => ({ supplier_id: r.supplier_id, pct: String(r.pct) }));
-  const [list, setList] = useState(fromSaved);
-  const sig = JSON.stringify(rows || []);
-  useEffect(() => setList(fromSaved()), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [pick, setPick] = useState("");
-  const [pct, setPct] = useState("");
-
-  const sup = (id) => sups.find((x) => x.id === id);
-  const free = sups.filter((x) => !list.some((r) => r.supplier_id === x.id));
-  const bad = list.filter((r) => !pctOk(r.pct));
-  const clean = list.map((r) => ({ supplier_id: r.supplier_id, pct: Number(r.pct) }));
-  const dirty = JSON.stringify(clean) !== JSON.stringify((rows || []).map((r) => ({ supplier_id: r.supplier_id, pct: Number(r.pct) })));
-  const add = () => {
-    if (!pick || !pctOk(pct)) return;
-    setList((l) => [...l, { supplier_id: pick, pct }]);
-    setPick("");
-    setPct("");
-  };
-  const save = () => m.saveCommission.mutate(clean, {
-    onSuccess: () => toast(clean.length
-      ? `Commission saved — ${clean.map((r) => `${sup(r.supplier_id)?.code || "?"} ${r.pct}%`).join(", ")}`
-      : "Commission board cleared — no supplier carries a commission"),
-  });
-
-  return (
-    <Card className="opt-card">
-      <CardHead icon={Percent} title="Supplier commission" />
-      <div className="opt-body">
-        <div className="opt-hint">
-          Pick a supplier and type its commission as a percentage of the purchase value — Hansa and 3 is 3 %.
-          Post Shipment → Costing charges it on that supplier&apos;s lines; the price list adds it to the cost of a piece.
-          A supplier not listed carries none.
-        </div>
-        {list.length ? (
-          <div className="stack-sm">
-            {list.map((r, i) => (
-              <div key={r.supplier_id} className="row" style={{ gap: 8, justifyContent: "space-between" }}>
-                <span className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <Pill tone="teal">{sup(r.supplier_id)?.code || "?"}</Pill>
-                  <span style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sup(r.supplier_id)?.name || "—"}</span>
-                </span>
-                <span className="row" style={{ gap: 6, alignItems: "center" }}>
-                  <NumberInput decimal className={`input-sm num-in${pctOk(r.pct) ? "" : " bad"}`} style={{ width: 80 }}
-                    value={r.pct} aria-label={`Commission % for ${sup(r.supplier_id)?.name || "supplier"}`}
-                    onChange={(v) => setList((l) => l.map((x, j) => (j === i ? { ...x, pct: v } : x)))} />
-                  <span className="pk-lbl">%</span>
-                  <button type="button" className="icon-btn bare" title="Take off the board"
-                    onClick={() => setList((l) => l.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : <Note tone="teal" icon={Percent}>No supplier carries a commission.</Note>}
-        {free.length > 0 && (
-          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-            <Select className="input-sm" style={{ width: 220 }} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Supplier to add">
-              <option value="">— add a supplier —</option>
-              {free.map((x) => <option key={x.id} value={x.id}>{x.code} — {x.name}</option>)}
-            </Select>
-            <NumberInput decimal className="input-sm num-in" style={{ width: 80 }} value={pct} onChange={setPct}
-              placeholder="%" aria-label="Commission %" />
-            <Btn size="sm" variant="ghost" icon={Plus} disabled={!pick || !pctOk(pct)} onClick={add}>Add</Btn>
-          </div>
-        )}
-        {bad.length > 0 && <Note tone="amber" icon={AlertTriangle}>A commission is a percentage from 0 to 100 — correct {bad.map((r) => sup(r.supplier_id)?.code || "?").join(", ")}.</Note>}
-        <div className="row wrap" style={{ gap: 8 }}>
-          <Btn size="sm" icon={m.saveCommission.isPending ? SpinIcon : Check} disabled={!dirty || bad.length > 0 || m.saveCommission.isPending} onClick={save}>
-            {m.saveCommission.isPending ? "Saving…" : "Save commission"}
-          </Btn>
-          {dirty && <Btn size="sm" variant="ghost" icon={RotateCcw} onClick={() => setList(fromSaved())}>Undo</Btn>}
-        </div>
-      </div>
-    </Card>
-  );
-}
+/* Supplier commission lived here until V-7.12.0; it is Setup → Suppliers →
+   Commission % now, beside the supplier's Cartons choice. */
 
 export default function AdditionalSettingsPanel() {
   const q = useOptions();
@@ -895,7 +793,6 @@ export default function AdditionalSettingsPanel() {
       <ItemGroupsCard saved={o.item_groups || DEFAULT_GROUPS} sequence={sequence} suppliers={suppliers}
         categories={categories} counts={counts} m={m} />
       <PackRuleCard types={o.packaging_types || ["Cartons"]} rules={o.packaging_rules} m={m} />
-      <CommissionCard rows={o.supplier_commission || []} suppliers={suppliers} m={m} />
       <BanksCard banks={o.banks || []} m={m} />
     </div>
   );

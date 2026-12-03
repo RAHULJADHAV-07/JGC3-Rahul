@@ -541,25 +541,17 @@ def remember(db: Session, key: str, value) -> None:
 
 
 
-# ---------- supplier commission (V-7.11.0) ----------
+# ---------- supplier commission (V-7.11.0, kept on the supplier since V-7.12.0) ----------
 #
-# Setup → Additional settings → Supplier commission: the suppliers whose goods
-# carry a buying commission, each with its percentage of the purchase value.
-# Post Shipment → Costing charges it on every invoice line of that supplier;
-# the price list adds it to the cost of a piece. A supplier not on the board
-# carries none.
-#
-# Never saved, the board is Hansa at 3 % — the arrangement the office already
-# works to — so the costing is right before anybody has opened the settings.
+# The buying commission on a supplier's goods, in percent of the purchase
+# value. Post Shipment → Costing charges it on every invoice line of that
+# supplier; the price list adds it to the cost of a piece. It used to be a board
+# under Setup → Additional settings; it is now Setup → Suppliers → Commission %
+# (Supplier.commission_pct), and migrate.py carried the board over once. The
+# board's reads and its PUT stay, reading and writing the suppliers' own figure,
+# so nothing that called them breaks.
 
-COMMISSION_KEY = "supplier_commission"
-DEFAULT_COMMISSION_PCT = 3.0
 MAX_COMMISSION_PCT = 100.0
-
-
-def _default_commission(db: Session) -> list[dict]:
-    return [{"supplier_id": s.id, "pct": DEFAULT_COMMISSION_PCT}
-            for s in _suppliers(db) if "hansa" in f"{s.name or ''} {s.code or ''}".lower()]
 
 
 def clean_commission(rows, supplier_ids) -> list[dict]:
@@ -582,17 +574,71 @@ def clean_commission(rows, supplier_ids) -> list[dict]:
 
 
 def get_commission(db: Session) -> list[dict]:
-    row = _row(db, COMMISSION_KEY)
-    if row is None:
-        return _default_commission(db)
-    return clean_commission((row.value or {}).get("rows"), {s.id for s in _suppliers(db)})
+    """The suppliers that carry a commission, each with its %."""
+    return [{"supplier_id": s.id, "pct": float(s.commission_pct)}
+            for s in sorted(_suppliers(db), key=lambda x: (x.code or "").lower())
+            if s.commission_pct is not None]
 
 
 def save_commission(db: Session, rows) -> list[dict]:
-    _save(db, COMMISSION_KEY, {"rows": clean_commission(rows, {s.id for s in _suppliers(db)})})
+    """The whole board as it should stand: the suppliers named take their %,
+    every other supplier none."""
+    sups = _suppliers(db)
+    board = {r["supplier_id"]: r["pct"] for r in clean_commission(rows, {s.id for s in sups})}
+    for s in sups:
+        s.commission_pct = board.get(s.id)
+    db.commit()
     return get_commission(db)
 
 
 def commission_map(db: Session) -> dict:
-    """supplier id → commission %, for the suppliers on the board."""
+    """supplier id → commission %, for the suppliers that carry one."""
     return {r["supplier_id"]: r["pct"] for r in get_commission(db)}
+
+
+def carton_map(db: Session) -> dict:
+    """supplier id → whether its goods are costed with a carton (Setup →
+    Suppliers → Cartons, V-7.12.0). Unset is Yes."""
+    return {s.id: s.cartons is not False for s in _suppliers(db)}
+
+
+# ---------- statutory details (V-7.12.0) ----------
+#
+# Setup → Statutory details: the exporter's own registration numbers, which
+# every paper that names the exporter prints from here — PAN, GSTIN, IEC, the
+# LUT with its date, the RCMC with its date, and the MSME (Udyam) number.
+# Never saved, they are the numbers the papers have always carried.
+
+STATUTORY_KEY = "statutory"
+STATUTORY_FIELDS = ("pan", "gstin", "gstin_since", "iec", "lut_no", "lut_date", "rcmc_no", "rcmc_date", "msme_no")
+STATUTORY_DEFAULTS = {
+    "pan": "AVIPS4808H", "gstin": "27AVIPS4808H1Z8", "gstin_since": "20.01.2021", "iec": "AVIPS4808H",
+    "lut_no": "", "lut_date": "", "rcmc_no": "", "rcmc_date": "", "msme_no": "",
+}
+MAX_STATUTORY_LEN = 80
+
+
+def clean_statutory(body) -> dict:
+    body = body if isinstance(body, dict) else {}
+    out = {}
+    for k in STATUTORY_FIELDS:
+        v = body.get(k)
+        v = "" if v is None else str(v)
+        v = " ".join(v.replace("\x00", "").split())[:MAX_STATUTORY_LEN]
+        if k in ("pan", "gstin", "iec"):
+            v = v.upper()
+        out[k] = v
+    return out
+
+
+def get_statutory(db: Session) -> dict:
+    row = _row(db, STATUTORY_KEY)
+    if row is None:
+        return dict(STATUTORY_DEFAULTS)
+    saved = (row.value or {}).get("values") or {}
+    return {k: str(saved.get(k, STATUTORY_DEFAULTS[k]) or "") for k in STATUTORY_FIELDS}
+
+
+def save_statutory(db: Session, body) -> dict:
+    _save(db, STATUTORY_KEY, {"values": clean_statutory(body)})
+    return get_statutory(db)

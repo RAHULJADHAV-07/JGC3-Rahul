@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Layers, Globe, Truck, Route, Users as UsersIcon, Plus, Trash2, AlertTriangle, SlidersHorizontal, Columns3 } from "lucide-react";
+import { Layers, Globe, Truck, Route, Users as UsersIcon, Plus, Trash2, AlertTriangle, SlidersHorizontal, Columns3, BadgeCheck } from "lucide-react";
 import {
   Card, CardHead, Btn, Seg, Field, Input, Select, Pill, Mono, EditBtn, Empty, Note, Step, Spinner, ErrorState,
 } from "../../components/ui/index.jsx";
@@ -19,6 +19,7 @@ import ItemsPanel from "./ItemsPanel.jsx";
 import RecordModal from "./RecordModal.jsx";
 import AdditionalSettingsPanel from "./AdditionalSettingsPanel.jsx";
 import DocColumnsPanel from "./DocColumnsPanel.jsx";
+import StatutoryPanel from "./StatutoryPanel.jsx";
 
 /* Setup — everything you configure once and rarely touch again.
 
@@ -59,13 +60,20 @@ const SUPPLIER_SCHEMA = [
   { key: "gstin", label: "GSTIN" },
   { key: "addr", label: "Address", type: "textarea", span: 2 },
   { key: "place", label: "Place" }, { key: "pin", label: "PIN code" }, { key: "state", label: "State" },
-  {
-    key: "your_reference", label: "Your reference", span: 2,
-    hint: "The supplier's own reference for our orders — prints under the shipping marks on their purchase order.",
-  },
+  /* "Your Ref" on the supplier PO comes off the price list now (Other Reports →
+     Price list → Your Ref, V-7.12.0), so it is no longer kept here. */
   {
     key: "gst_pct", label: "GST %", type: "pct",
     hint: "GST on this supplier's items, e.g. 12. Left blank, the documents use the rate the item's HSN code implies.",
+  },
+  {
+    key: "cartons", label: "Cartons", type: "select", allowEmpty: false,
+    options: [{ value: "Yes", label: "Yes" }, { value: "No", label: "No" }],
+    hint: "Whether this supplier's goods go in cartons we pay for. No leaves the carton cost off its lines in Costing and the price list.",
+  },
+  {
+    key: "commission_pct", label: "Commission %", type: "pct",
+    hint: "Buying commission on this supplier's goods, as a % of the purchase value — e.g. Hansa 3. Left blank, none. Costing and the price list charge it.",
   },
   {
     key: "weights", label: "Weights", type: "select", allowEmpty: false,
@@ -106,7 +114,9 @@ const BUYER_SCHEMA = (portOpts) => [
 
 // The add forms start from the same blanks the edit modals save back to, so a
 // field can never exist in one and be missing from the other.
-const BLANK_SUPPLIER = { code: "", name: "", place: "", gstin: "", addr: "", pin: "", state: "", your_reference: "", gst_pct: "" };
+const BLANK_SUPPLIER = { code: "", name: "", place: "", gstin: "", addr: "", pin: "", state: "", gst_pct: "", cartons: "Yes", commission_pct: "" };
+/* The Yes / No the form shows for what the API keeps as true / false. */
+const supplierForm = (s) => ({ ...s, cartons: s.cartons === false ? "No" : "Yes" });
 const BLANK_BUYER = {
   name: "", brand: "", country: "", curr: "USD", ship_to: "", addr: "", order_no: "", our_reference: "",
   tagline: "", ac_code: "", abn: "", acn: "", tel: "", fax: "", web: "", email: "", po_box: "", logo: "",
@@ -199,13 +209,16 @@ export default function SetupPage() {
         ...(canItems ? [["items", `Items · ${itemCount}`, Layers]] : []),
         ...(canParties ? [["buyers", `Buyers · ${buyers.length}`, Globe], ["suppliers", `Suppliers · ${suppliers.length}`, Truck], ["transports", `Transport · ${transports.length}`, Route]] : []),
         ...(isAdmin ? [["users", `Users · ${users.length}`, UsersIcon]] : []),
-        ...((canItems || canParties) ? [["doccols", "Document columns", Columns3], ["additional", "Additional settings", SlidersHorizontal]] : []),
+        ...((canItems || canParties) ? [["doccols", "Document columns", Columns3], ["additional", "Additional settings", SlidersHorizontal],
+          // The exporter's PAN, GSTIN, IEC, LUT, RCMC and MSME numbers (V-7.12.0).
+          ["statutory", "Statutory details", BadgeCheck]] : []),
       ]} value={tab} onChange={setTab} />
 
       {failed && <Note tone="amber" icon={AlertTriangle}>{failed}</Note>}
 
       {tab === "items" && canItems && <ItemsPanel />}
       {tab === "additional" && (canItems || canParties) && <AdditionalSettingsPanel />}
+      {tab === "statutory" && (canItems || canParties) && <StatutoryPanel />}
       {tab === "doccols" && (canItems || canParties) && <DocColumnsPanel onDirty={setColsDirty} leave={leaveTo}
         onLeave={(go) => { if (go) setTabNow(leaveTo); setLeaveTo(null); }} />}
 
@@ -303,18 +316,25 @@ export default function SetupPage() {
                 <Field label="PIN code"><Input value={sDraft.pin} onChange={(e) => setSDraft({ ...sDraft, pin: e.target.value })} placeholder="e.g. 396210" /></Field>
                 <Field label="State"><Input value={sDraft.state} onChange={(e) => setSDraft({ ...sDraft, state: e.target.value })} placeholder="e.g. Maharashtra" /></Field>
               </div>
-              <div className="grid-2">
-                <Field label="Your reference" hint="The supplier's own reference for our orders. It prints under the shipping marks on their purchase order and carries into the Excel exports.">
-                  <Input value={sDraft.your_reference} onChange={(e) => setSDraft({ ...sDraft, your_reference: e.target.value })} placeholder="e.g. KP/JG/2026-27" />
-                </Field>
+              <div className="grid-3">
                 <Field label="GST %" hint="GST on every item this supplier makes, e.g. 12. Left blank, the documents use the rate the HSN code implies.">
                   <Input value={sDraft.gst_pct} inputMode="decimal" placeholder="e.g. 12"
                     onChange={(e) => setSDraft({ ...sDraft, gst_pct: e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") })} />
                 </Field>
+                <Field label="Cartons" hint="Packed in cartons we pay for? No leaves the carton cost off in Costing and the price list.">
+                  <Select value={sDraft.cartons} onChange={(e) => setSDraft({ ...sDraft, cartons: e.target.value })} aria-label="Cartons">
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </Select>
+                </Field>
+                <Field label="Commission %" hint="% of the purchase value — e.g. Hansa 3. Blank, none.">
+                  <Input value={sDraft.commission_pct} inputMode="decimal" placeholder="e.g. 3"
+                    onChange={(e) => setSDraft({ ...sDraft, commission_pct: e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") })} />
+                </Field>
               </div>
               <div>
                 <Btn icon={Plus} disabled={!sDraft.name || createSupplier.isPending} onClick={() => createSupplier.mutate(
-                  { ...EMPTY_SUPPLIER, ...sDraft, gst_pct: gstOf(sDraft.gst_pct), code: sDraft.code || sDraft.name.slice(0, 2).toUpperCase() },
+                  { ...EMPTY_SUPPLIER, ...sDraft, gst_pct: gstOf(sDraft.gst_pct), commission_pct: gstOf(sDraft.commission_pct), code: sDraft.code || sDraft.name.slice(0, 2).toUpperCase() },
                   { onSuccess: () => { toast(`Supplier ${sDraft.name} added`); setSDraft(BLANK_SUPPLIER); } },
                 )}>Add supplier</Btn>
               </div>
@@ -327,10 +347,11 @@ export default function SetupPage() {
                   <span style={{ color: "var(--ink)", fontWeight: 650, fontSize: 13.5 }}>{s.name}</span>
                   <Pill>{s.code}</Pill>
                   {s.gst_pct != null && <Pill tone="teal">GST {Number(s.gst_pct)}%</Pill>}
+                  {s.commission_pct != null && <Pill tone="teal">Commission {Number(s.commission_pct)}%</Pill>}
+                  {s.cartons === false && <Pill tone="amber">no cartons</Pill>}
                 </div>
                 <div style={{ fontSize: 11.5, color: "var(--faint)", marginTop: 2 }}>{s.place || "—"} · <Mono>{s.gstin || "—"}</Mono></div>
                 {s.addr && <div style={{ fontSize: 11.5, color: "var(--faint)", marginTop: 2 }}>{s.addr} {s.pin} {s.state}</div>}
-                {s.your_reference && <div style={{ fontSize: 11.5, color: "var(--faint)", marginTop: 2 }}>Your reference: <span style={{ color: "var(--ink-2)" }}>{s.your_reference}</span></div>}
               </div>
               <div className="row" style={{ gap: 8 }}>
                 {s.weights === "manual" && <Pill tone="amber">weights manual</Pill>}
@@ -438,7 +459,7 @@ export default function SetupPage() {
           onSave={(body) => updateBuyer.mutate({ id: editing.value.id, body: withShipTo(body) }, { onSuccess: () => { toast("Buyer updated"); setEditing(null); } })} />
       )}
       {editing?.type === "supplier" && (
-        <RecordModal title={`Edit supplier · ${editing.value.name}`} cols={4} schema={SUPPLIER_SCHEMA} value={editing.value}
+        <RecordModal title={`Edit supplier · ${editing.value.name}`} cols={4} schema={SUPPLIER_SCHEMA} value={supplierForm(editing.value)}
           saving={updateSupplier.isPending} onClose={() => setEditing(null)}
           onSave={(body) => updateSupplier.mutate({ id: editing.value.id, body }, { onSuccess: () => { toast("Supplier updated"); setEditing(null); } })} />
       )}

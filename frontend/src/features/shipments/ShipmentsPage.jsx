@@ -79,9 +79,8 @@ export default function ShipmentsPage() {
       </div>
 
       <Card>
-        <CardHead icon={FileText} title={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"}`}>
-          <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Click a row to open · edit shipment to advance the status</span>
-        </CardHead>
+        <CardHead icon={FileText} title={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"}`}
+          hint="Click a row to open · edit shipment to advance the status." />
         {invoices.length ? (
           <DataTable serial
             freeze={5}

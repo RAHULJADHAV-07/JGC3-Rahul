@@ -1,30 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Truck, Container, Ship, Plane, Check, ChevronRight, ChevronLeft, SkipForward, Lock, Plus, Trash2, AlertTriangle,
 } from "lucide-react";
 import { Modal, Btn, Field, Input, Select, Pill, Note, Step } from "../../components/ui/index.jsx";
 import { useIsMobile } from "../../lib/useIsMobile.js";
-import { useSuppliers, useTransports, useInvoiceMutations, useBuyers, useOptions } from "../../api/hooks.js";
+import { useSuppliers, useTransports, useInvoiceMutations, useBuyers, useOptions, useItems } from "../../api/hooks.js";
 import ShipTermsFields, { ModePicker, PortFields, modeMismatches } from "./ShipTermsFields.jsx";
 import ModeDocs from "./ModeDocs.jsx";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { INV_STATUS_TONE } from "../../lib/constants.js";
 import { transportsFor } from "../../lib/transports.js";
-import { STEP_LABELS, containerDone, shipStepDone, shipMode, modeLabel } from "../../lib/modes.js";
+import { STEP_LABELS, containerDone, shipStepDone, shipMode, modeLabel, splitVessel, withVessel } from "../../lib/modes.js";
+import { invoiceWeights } from "../../lib/weights.js";
 import { useTransportLoader } from "../../lib/loaderMode.js";
 
 /* Shipment wizard — three gated steps that move an invoice from
    "Ready to dispatch" → "Dispatched" → "Ready to Ship" → "Shipped".
    Each step unlocks only once the previous one is filled or skipped.
-     1  Vehicle details (supplier-wise)
+     1  Vehicle details, and each supplier's own tax invoice, supplier-wise
      2  The mode of transport (Water / Air / Land), the ports for that mode,
-        then the container (sea, land) or the cargo and skids (air)
-     3  BL / shipping details by sea, AWB / flight details by air
+        then the container & seal, the BL, the container's tare and the
+        shipping bill (sea, land) — or the cargo, skids and shipping bill (air)
+     3  The ship's name and voyage by sea, AWB / flight details by air
+
+   Since V-7.12.0 nothing here asks for the weights or the packages: the nett
+   and gross weights are worked out from the packing list (lib/weights.js) and
+   the packages counted, so every paper states the same figures. The shipping
+   mark and the proforma are given when the packing is recorded.
    The status shown here mirrors calc.invoice_status on the server, and the
    step rules lib/modes.js (containerDone, shipStepDone). Land runs on the sea
    form until a land document set is supplied. */
 
-const EMPTY_VEHICLE = { vehicleNo: "", transportId: "", transportName: "", source: "", dest: "" };
+const EMPTY_VEHICLE = { vehicleNo: "", transportId: "", transportName: "", source: "", dest: "", invNo: "", invDate: "" };
 const MAX_FLIGHTS = 6;
 
 const rowDone = (v) => !!(v && v.vehicleNo && v.source && v.dest);
@@ -36,6 +43,7 @@ const defaultDest = (ship) => (shipMode(ship) === "air" ? "Saki Naka" : "Nhava S
 export default function ShipmentWizard({ inv, onClose }) {
   const suppliers = useSuppliers().data || [];
   const transports = useTransports().data || [];
+  const items = useItems().data;
   const options = useOptions().data || {};
   const buyer = (useBuyers().data || []).find((b) => b.id === inv.buyer_id);
   const { update } = useInvoiceMutations();
@@ -60,6 +68,11 @@ export default function ShipmentWizard({ inv, onClose }) {
         transportName: ex.transportName || t?.name || "",
         source: ex.source || sp?.place || "",
         dest: ex.dest || defaultDest(inv.ship),
+        // The supplier's invoice starts as this shipment's own number and
+        // date (V-7.12.1) — checked, and changed where the supplier's differs.
+        // A figure cleared on purpose stays cleared.
+        invNo: ex.invNo ?? (inv.invoice_no || ""),
+        invDate: ex.invDate ?? (inv.date || ""),
       };
     });
     return v;
@@ -84,7 +97,9 @@ export default function ShipmentWizard({ inv, onClose }) {
     });
   }, [transports, suppliers]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [ship, setShip] = useState({ ...(inv.ship || {}) });
+  // The ship's name and voyage are two boxes (V-7.12.0); an older shipment's
+  // one line is read back into them.
+  const [ship, setShip] = useState(() => ({ ...(inv.ship || {}), ...splitVessel(inv.ship) }));
   const [skip, setSkip] = useState({ ...(inv.step_skip || {}) });
   const [step, setStep] = useState(1);
   const mode = shipMode(ship);
@@ -119,7 +134,7 @@ export default function ShipmentWizard({ inv, onClose }) {
   const dropLeg = (i) => setSh("flights", legs.filter((_, j) => j !== i));
 
   const save = () => {
-    const body = { ...ship, mode };
+    const body = withVessel({ ...ship, mode });
     if (Array.isArray(body.flights)) body.flights = body.flights.filter((f) => String(f.no || "").trim());
     update.mutate(
       { id: inv.id, body: { vehicles, ship: body, step_skip: skip } },
@@ -151,8 +166,23 @@ export default function ShipmentWizard({ inv, onClose }) {
       {mismatched.join(", ")} {mismatched.length === 1 ? "is" : "are"} not ticked for {modeLabel(mode)} in Setup → Additional settings — pick again, or tick {modeLabel(mode)} on {mismatched.length === 1 ? "it" : "them"} there.
     </Note>
   );
-  // What the skids add, shown beside the weights as the papers will total it.
-  const totalWt = (Number(ship.grossWt) || 0) + (Number(ship.skidWt) || 0);
+  /* The weights the papers will print, worked out from the packing list —
+     the gross rounded to the nearest 100 kg by sea (lib/weights.js). */
+  const wts = useMemo(() => invoiceWeights(inv, items, ship), [inv, items, ship]);
+  const kg = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const weightsNote = items && (
+    <Note tone="teal">
+      Weights are worked out from the packing list — nett <b>{kg(wts.net)} kg</b>, gross <b>{kg(wts.gross)} kg</b>
+      {wts.adjusted ? <> (packed {kg(wts.rawGross)} kg, rounded to the nearest 100 over the {wts.adjusted} heaviest lines)</> : null}
+      {air && Number(ship.skidWt) ? <> · with the skids {kg(wts.gross + (Number(ship.skidWt) || 0))} kg</> : null}.
+    </Note>
+  );
+  const sbFields = (
+    <>
+      <Field label="S/B No."><Input value={ship.sbNo || ""} onChange={(e) => setSh("sbNo", e.target.value)} /></Field>
+      <Field label="S/B Date"><Input type="date" value={ship.sbDate || ""} onChange={(e) => setSh("sbDate", e.target.value)} /></Field>
+    </>
+  );
 
   return (
     <Modal title={`Shipment · ${inv.invoice_no}`} icon={air ? Plane : Ship} onClose={onClose}
@@ -185,7 +215,7 @@ export default function ShipmentWizard({ inv, onClose }) {
 
       {step === 1 && (
         <div className="stack">
-          <Step n="1" title="Vehicle details — supplier-wise" hint="One vehicle per supplier on this invoice. Pick the transporter you added under Setup → Transport." />
+          <Step n="1" title="Vehicle & invoice details — supplier-wise" hint="One vehicle per supplier on this invoice, and the supplier's invoice number and date — filled with this invoice's own, to check. Pick the transporter you added under Setup → Transport." />
           {sups.map((sid) => {
             const sp = supById(sid);
             const opts = transportsFor(transports, sid);
@@ -206,6 +236,14 @@ export default function ShipmentWizard({ inv, onClose }) {
                   <Field label="Vehicle number"><Input value={vehicles[sid]?.vehicleNo || ""} onChange={(e) => setVeh(sid, "vehicleNo", e.target.value)} placeholder="e.g. MH-04-KL-2231" /></Field>
                   <Field label="Source"><Input value={vehicles[sid]?.source || ""} onChange={(e) => setVeh(sid, "source", e.target.value)} placeholder={sp.place || "Origin"} /></Field>
                   <Field label="Destination"><Input value={vehicles[sid]?.dest || ""} onChange={(e) => setVeh(sid, "dest", e.target.value)} placeholder={defaultDest(ship)} /></Field>
+                  {/* The supplier's own tax invoice for these goods — the
+                      suppliers' details and the cost sheet print it. */}
+                  <Field label="Supplier invoice No." hint={`${sp.code || "The supplier"}'s invoice for these goods — filled with this shipment's invoice number and date; change them if ${sp.code || "the supplier"}'s own differ.`}>
+                    <Input value={vehicles[sid]?.invNo || ""} onChange={(e) => setVeh(sid, "invNo", e.target.value)} placeholder="e.g. KP/26-27/0412" />
+                  </Field>
+                  <Field label="Supplier invoice date">
+                    <Input type="date" value={vehicles[sid]?.invDate || ""} onChange={(e) => setVeh(sid, "invDate", e.target.value)} />
+                  </Field>
                 </div>
               </div>
             );
@@ -237,32 +275,34 @@ export default function ShipmentWizard({ inv, onClose }) {
           {mismatchNote}
           {air ? (
             <div className="grid-2">
-              <Field label="Shipping mark" hint="Just the mark — the papers add NOS and the carton numbers. Left empty, no mark is printed."><Input value={ship.marks || ""} onChange={(e) => setSh("marks", e.target.value)} placeholder="e.g. GDW / PERTH" /></Field>
-              <Field label="No & kinds of pkgs"><Input value={ship.pkgs || ""} onChange={(e) => setSh("pkgs", e.target.value)} placeholder="10 CARTONS" /></Field>
               <Field label="No. of skids" hint="The pallets the cartons travel strapped to — printed as “(02 SKIDS)”.">
                 <Input type="number" min="0" step="1" value={ship.skids ?? ""} onChange={(e) => setSh("skids", e.target.value)} placeholder="0" />
               </Field>
               <Field label="Skid weight (kg)" hint="Added to the gross weight for the total weight on the papers.">
                 <Input type="number" min="0" step="0.001" value={ship.skidWt ?? ""} onChange={(e) => setSh("skidWt", e.target.value)} placeholder="0.000" />
               </Field>
-              <Field label="Nett wt (kg)"><Input type="number" step="0.001" value={ship.netWt || ""} onChange={(e) => setSh("netWt", e.target.value)} placeholder="from the packing list" /></Field>
-              <Field label="Gross wt (kg)" hint={totalWt && ship.skidWt ? `Total with skids: ${totalWt.toFixed(3)} kg` : undefined}>
-                <Input type="number" step="0.001" value={ship.grossWt || ""} onChange={(e) => setSh("grossWt", e.target.value)} placeholder="from the packing list" />
-              </Field>
               <Field label="Carton dimensions" hint="For the AWB instructions.">
                 <Input value={ship.dims || ""} onChange={(e) => setSh("dims", e.target.value)} placeholder="40 X 40 X 40 CMS" />
               </Field>
+              <span />
+              {sbFields}
             </div>
           ) : (
             <div className="grid-2">
+              {/* The container and its seal first, then the bill of lading,
+                  then the container's own tare — what the CWD declares. */}
               <Field label="Container No."><Input value={ship.container || ""} onChange={(e) => setSh("container", e.target.value)} placeholder="e.g. OOCU0793142" /></Field>
               <Field label="Seal No."><Input value={ship.seal || ""} onChange={(e) => setSh("seal", e.target.value)} placeholder="e.g. IND-0054079" /></Field>
-              <Field label="Shipping mark" hint="Just the mark — the papers add NOS and the carton numbers. Left empty, no mark is printed."><Input value={ship.marks || ""} onChange={(e) => setSh("marks", e.target.value)} placeholder="e.g. GDW" /></Field>
-              <Field label="No & kinds of pkgs"><Input value={ship.pkgs || ""} onChange={(e) => setSh("pkgs", e.target.value)} placeholder="421 PACKAGES" /></Field>
-              <Field label="Nett wt (kg)"><Input type="number" step="0.001" value={ship.netWt || ""} onChange={(e) => setSh("netWt", e.target.value)} placeholder="0.000" /></Field>
-              <Field label="Gross wt (kg)"><Input type="number" step="0.001" value={ship.grossWt || ""} onChange={(e) => setSh("grossWt", e.target.value)} placeholder="0.000" /></Field>
+              <Field label="BL No."><Input value={ship.blNo || ""} onChange={(e) => setSh("blNo", e.target.value)} placeholder="e.g. SFPM2605165498" /></Field>
+              <Field label="BL Date"><Input type="date" value={ship.blDate || ""} onChange={(e) => setSh("blDate", e.target.value)} /></Field>
+              <Field label="Tare wt (kg)" hint="The container's own weight, off its door — the CWD adds the cargo to it.">
+                <Input type="number" min="0" step="0.001" value={ship.tareWt ?? ""} onChange={(e) => setSh("tareWt", e.target.value)} placeholder="e.g. 2185" />
+              </Field>
+              <span />
+              {sbFields}
             </div>
           )}
+          {weightsNote}
           {mode === "land" && <Note tone="teal">Land shipments use the sea form and papers for now — container, seal and BL / consignment note.</Note>}
           {skipBox("container")}
           {mobileSave}
@@ -317,8 +357,6 @@ export default function ShipmentWizard({ inv, onClose }) {
                 </div>
               </div>
               <div className="grid-2">
-                <Field label="S/B No."><Input value={ship.sbNo || ""} onChange={(e) => setSh("sbNo", e.target.value)} /></Field>
-                <Field label="S/B Date"><Input type="date" value={ship.sbDate || ""} onChange={(e) => setSh("sbDate", e.target.value)} /></Field>
                 <Field label="Place of delivery" hint="Printed as the port of destination — leave blank to use the ship-to port.">
                   <Input value={ship.deliveryPlace || ""} onChange={(e) => setSh("deliveryPlace", e.target.value)} placeholder={ship.pod || "e.g. PERTH"} />
                 </Field>
@@ -334,7 +372,7 @@ export default function ShipmentWizard({ inv, onClose }) {
                 <Field label="Notify party 2" hint="Only if the AWB names a second party.">
                   <Input value={ship.notify2 || ""} onChange={(e) => setSh("notify2", e.target.value)} placeholder="optional" />
                 </Field>
-                <ShipTermsFields ship={ship} onSet={setShMany} buyer={buyer} show={{ bankAddr: true, proforma: true, ports: false }} />
+                <ShipTermsFields ship={ship} onSet={setShMany} buyer={buyer} show={{ bankAddr: true, ports: false }} />
                 <Field label="Exchange rate ₹/$" hint="The rate the customs invoice and the bank documents are converted at.">
                   <Input className="rate" type="number" step="0.01" value={ship.exRate || ""} onChange={(e) => setSh("exRate", e.target.value)} />
                 </Field>
@@ -342,21 +380,19 @@ export default function ShipmentWizard({ inv, onClose }) {
             </>
           ) : (
             <>
-              <Step n="3" title="BL & shipping details" hint="BL number, date and vessel mark the invoice “Shipped”." />
+              <Step n="3" title="Ship & shipping details" hint="The ship's name and its voyage — with the BL from step 2 — mark the invoice “Shipped”." />
               <div className="grid-2">
-                <Field label="BL No."><Input value={ship.blNo || ""} onChange={(e) => setSh("blNo", e.target.value)} placeholder="e.g. SFPM2605165498" /></Field>
-                <Field label="BL Date"><Input type="date" value={ship.blDate || ""} onChange={(e) => setSh("blDate", e.target.value)} /></Field>
-                <Field label="S/B No."><Input value={ship.sbNo || ""} onChange={(e) => setSh("sbNo", e.target.value)} /></Field>
-                <Field label="S/B Date"><Input type="date" value={ship.sbDate || ""} onChange={(e) => setSh("sbDate", e.target.value)} /></Field>
-                <Field label="Ship name (vessel / voyage)"><Input value={ship.vessel || ""} onChange={(e) => setSh("vessel", e.target.value)} placeholder="CAPE SYROS 092E" /></Field>
+                <Field label="Ship name"><Input value={ship.shipName || ""} onChange={(e) => setSh("shipName", e.target.value)} placeholder="e.g. CAPE SYROS" /></Field>
+                <Field label="Voyage No."><Input value={ship.voyage || ""} onChange={(e) => setSh("voyage", e.target.value)} placeholder="e.g. 092E" /></Field>
                 {/* Terms and bank come off the lists in Setup → Additional
-                    settings (the ports are picked in step 2); carting date,
-                    booking and proforma are typed here. */}
-                <ShipTermsFields ship={ship} onSet={setShMany} buyer={buyer} show={{ bankAddr: true, proforma: true, ports: false }} />
+                    settings (the ports are picked in step 2); carting date and
+                    booking are typed here — the proforma on record packing. */}
+                <ShipTermsFields ship={ship} onSet={setShMany} buyer={buyer} show={{ bankAddr: true, ports: false }} />
                 <Field label="Exchange rate ₹/$" hint="The rate the customs invoice and the bank documents are converted at.">
                   <Input className="rate" type="number" step="0.01" value={ship.exRate || ""} onChange={(e) => setSh("exRate", e.target.value)} />
                 </Field>
               </div>
+              {!ship.blNo && <Note tone="amber">The BL number and date are entered in step 2, with the container.</Note>}
             </>
           )}
           {mismatchNote}

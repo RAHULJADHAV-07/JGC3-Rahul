@@ -7,6 +7,33 @@
 
 export const RELEASES = [
   {
+    version: "7.12.1",
+    date: "2026-12-03",
+    notes: [
+      "Shipment → Edit invoice: every line shows what its item still owes (\"241 still pending · PO 2036048, 2036486 …\"), counting down as the boxes are retyped, and under the boxes the orders they clear (Cleared : PO 2035525(20)) — the same as Record packing. Adding an item does the same in the item picker before it is added.",
+      "Shipment details → Step 1: each supplier's invoice No. and date start filled with the invoice being shipped (e.g. JG/26-27/6010 dated 01.12.2026) — check them and change any supplier whose own invoice differs. Suppliers' details and the cost sheet print the same until changed.",
+      "Help text across the app now sits behind an ⓘ beside the field, card, step or window it explains — hover it (or tap it) to read it. Setup forms, Additional settings, user access, the shipment steps and the page headers no longer print it under every box.",
+    ],
+  },
+  {
+    version: "7.12.0",
+    date: "2026-12-03",
+    notes: [
+      "PO Reports → Boxes & volume (first in the list): the pre-shipment Boxes & volume sheet raised off the purchase order — boxes, volume, quantity, nett and gross weight, taxable purchase, GST, total purchase value and taxable sales (USD), factory by factory. The pre-shipment copy keeps all its columns.",
+      "Shipment → Edit invoice: every line names the purchase orders its boxes come off (PO 2036486 (12)), a line being added the orders it would clear, and the item picker shows the orders still holding each item before it is added.",
+      "Shipping mark and Proforma number & date are now given on Record packing (and corrected on Edit invoice) instead of the shipment steps; every paper reads them from there.",
+      "Shipment details → Step 1: each supplier's own invoice number and date. Suppliers' details prints them in its last two columns (Tax inv no / Date) and the cost sheet in its \"BE / invoice No & Date\" column.",
+      "Nett and gross weights are no longer typed (Step 2 and Pre-Shipment): they are worked out from the packing list. By sea the gross is brought to the nearest 100 kg (6568 → 6600) by adding or taking off the difference over the five heaviest lines; the custom invoice, packing lists, shipping instructions, VGM, CWD and post-shipment papers all print the rounded figure, and the preview highlights the lines that moved. By air the gross stays as packed. No & kinds of pkgs is counted, no longer typed.",
+      "Shipment details → Step 2 (sea): Container No. & Seal No. first, then BL No. & BL Date, then the container's Tare wt (used on the CWD), then S/B No. & S/B Date (moved from Step 3). Step 3: Ship name and Voyage No. as two boxes — the papers print them as one line, as before.",
+      "CWD: the container's tare from Step 2, the BL date, and the commodity in the commercial invoice's own \"Invoice of\" words.",
+      "Setup → Additional settings: Ship to port now comes before Groups; Supplier commission has moved to Setup → Suppliers.",
+      "Setup → Suppliers: two new fields — Cartons (Yes / No; No leaves the carton cost off that supplier in Costing and the price list) and Commission % (the old board was carried over). \"Your reference\" is gone: the supplier PO prints the Your Ref given on the price list.",
+      "Setup → Items: Boxes per container is filled with 500 for every Kiran, VP and Hansa item that had none, and a new item of theirs starts at 500. Oswin items are left blank until their figure is known.",
+      "Price list: GD code and Item code, and the report adds Old FOB, New FOB and the Sale diff % between them; the list on screen shows Sale diff % beside the final FOB.",
+      "Setup → Statutory details (new tab): PAN, GST number, IEC, LUT No. & date, RCMC No. & date and MSME No. Every paper that names the exporter reads PAN, GSTIN and IEC from here; the LUT, RCMC and MSME print under the exporter once filled in.",
+    ],
+  },
+  {
     version: "7.11.1",
     date: "2026-12-02",
     notes: [

@@ -124,6 +124,7 @@ const ctxOf = (data, no = "DEMO/2") => docCtx({
   suppliers: data.suppliers, poLines: data.poLines, transports: data.transports, invoices: data.invoices,
 });
 const ctx = ctxOf(D);
+const orderCtx712 = poCtx({ po: "PO-B", items: D.items, buyers: D.buyers, suppliers: D.suppliers, poLines: D.poLines, transports: D.transports });
 /* Costing (35, V-7.11.0) prints what the API worked out for the invoice. The
    demo has no API behind it, so the figures are worked here the way
    calc.invoice_costing works them — enough to lay the paper out and check it. */
@@ -371,7 +372,8 @@ const t26 = text(html("26"));
 const hs = C.siHsnTable(C.L(ctx));
 check("HS code table (26)", "a line per HS code, under its heading", /HS CODE DESCRIPTION PACKAGES GROSS WEIGHT TOTAL CBM/.test(t26) && hs.length === 3, hs.map((x) => x.hsn).join(", "));
 check("HS code table (26)", "packages add up to the shipment", hs.reduce((n, x) => n + x.packages, 0) === C.L(ctx).reduce((n, r) => n + r.boxes, 0));
-check("HS code table (26)", "grand total printed", /Grand Total 57 616\.200 3\.42/.test(t26), (t26.match(/Grand Total[^A-Z]*/) || [""])[0]);
+// 616.2 kg as packed, brought to the nearest 100 kg (V-7.12.0).
+check("HS code table (26)", "grand total printed", /Grand Total 57 600\.000 3\.42/.test(t26), (t26.match(/Grand Total[^A-Z]*/) || [""])[0]);
 check("HS code table (26)", "Excel carries it", cells("26").includes("Grand Total"));
 });
 
@@ -593,6 +595,59 @@ group("Air layout", () => {
   check(A, "26A: the gross weight stands over the net", t26.includes("NET WEIGHT") && t26.indexOf("GROSS WEIGHT") < t26.indexOf("NET WEIGHT"));
   check(A, "13: the air declaration is valued FOB MUMBAI", text(html("13", airCtx)).includes(": FOB MUMBAI"));
   check(A, "10: the e-way tax is to the whole rupee", /IGST Amount[\s\S]*?\d+\.00/.test(text(html("10", airCtx))));
+});
+
+// 9 · V-7.12.0 — the weights worked out and rounded, the PO's boxes & volume,
+// the suppliers' own invoices, the CWD's tare and commodity
+group("V-7.12.0", () => {
+  const A = "V-7.12.0";
+  const ls = C.L(ctx);
+  const gross = ls.reduce((n, r) => n + r.grossTotal, 0);
+  const moved = ls.filter((r) => r.grossAdj);
+  check(A, "the gross comes to the nearest 100 kg", Math.abs(gross - 600) < 1e-6, gross.toFixed(3));
+  check(A, "the difference is spread over at most five lines", moved.length > 0 && moved.length <= 5, String(moved.length));
+  check(A, "the heaviest lines took it", moved.every((r) => ls.filter((x) => !x.grossAdj).every((x) => x.grossTotal - x.grossAdj <= r.grossTotal - r.grossAdj + 1e-9)));
+  check(A, "typed weights are not read any more", Math.abs(C.L(ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, ship: { ...i.ship, grossWt: "9999", netWt: "1" } })) })).reduce((n, r) => n + r.grossTotal, 0) - 600) < 1e-6);
+  check(A, "18 prints the rounded gross", text(html("18")).includes("600.000"));
+  check(A, "19 highlights the lines that moved", (html("19").match(/wtadj/g) || []).length === moved.length);
+  check(A, "19's Excel keeps the share on the formula", parts("19").flatMap((p) => p.sheets || [p.sheet]).flatMap((sh) => sh.rows.flat())
+    .some((x) => x && /^F\d+\*[\d.]+[+-][\d.]+$/.test(String(x.f || ""))));
+  const airLs = C.L(airCtx);
+  check(A, "by air the gross stays as packed", airLs.every((r) => !r.grossAdj));
+  // 12P — the order's own boxes & volume, ending at Taxable Sales (USD)
+  const t12 = text(html("12P", orderCtx712));
+  check(A, "12P opens the PO Reports", docs.PO_DOCS[0] === "12P");
+  check(A, "12P runs to Taxable Sales (USD) and stops", t12.includes("Taxable Sales (USD)") && !t12.includes("Taxable Sales (INR)") && !/\bDIFF\b/.test(t12));
+  const sh12 = parts("12P", orderCtx712)[0].sheet;
+  check(A, "12P's Excel has eleven columns", sh12.rows.every((r) => r.length <= 11) && sh12.widths.length === 11);
+  check(A, "12's pre-shipment copy keeps all sixteen", text(html("12")).includes("DIFF"));
+  // 23 / 28 — the supplier's own invoice from step 1
+  const withInv = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, vehicles: { [OSW]: { invNo: "OSW/26/0412", invDate: "2026-05-28" } } })) });
+  const t23 = text(html("23", withInv));
+  check(A, "23 prints the supplier's invoice and its date", t23.includes("OSW/26/0412") && t23.includes("28.05.2026"));
+  check(A, "28 prints it as the BE / invoice No & Date", text(html("28", withInv)).includes("OSW/26/0412 DT 28.05.2026"));
+  // Until step 1 is saved, a supplier reads this invoice's own number and date (V-7.12.1)
+  const ownCtx = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, vehicles: {} })) });
+  const ownSup = ownCtx.inv.lines[0].supplierId;
+  check(A, "a supplier with no invoice of its own reads this invoice's", C.supInvoiceOf(ownCtx, ownSup).no === ownCtx.inv.invoiceNo && C.supInvoiceOf(ownCtx, ownSup).date !== "", JSON.stringify(C.supInvoiceOf(ownCtx, ownSup)));
+  const cleared = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, vehicles: { [ownSup]: { invNo: "", invDate: "" } } })) });
+  check(A, "one cleared on step 1 stays blank", C.supInvoiceOf(cleared, ownSup).no === "" && C.supInvoiceOf(cleared, ownSup).date === "");
+  check(A, "a supplier not on the invoice reads nothing", C.supInvoiceOf(ownCtx, "nobody").no === "");
+  // 34 — the tare typed on step 2, the commodity in the commercial invoice's words
+  const tared = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, ship: { ...i.ship, tareWt: "2230", blDate: "2026-06-12" } })) });
+  const t34 = text(html("34", tared));
+  check(A, "34 declares the typed tare", t34.includes("2230.000") && t34.includes("2830.000"));
+  check(A, "34 is dated on the BL", t34.includes("12 / 06 / 2026"));
+  const inv31 = text(html("31"));
+  const goods = C.buyerGoods(C.invoiceBands(ctx, C.CI_BUYER_BANDS));
+  check(A, "34's commodity is the commercial invoice's", !!goods && t34.includes(goods) && inv31.includes(goods.split(" ")[0]), goods);
+  // Statutory details reach the papers
+  const st = docCtx({ invoice: D.invoices[1], items: D.items, buyers: D.buyers, suppliers: D.suppliers, poLines: D.poLines,
+    transports: D.transports, invoices: D.invoices, statutory: { pan: "ABCDE1234F", gstin: "27ABCDE1234F1Z5", iec: "ABCDE1234F", lut_no: "AD27X", lut_date: "2026-04-01" } });
+  const t18 = text(html("18", st));
+  check(A, "18 prints the PAN and IEC from Setup", t18.includes("PAN No: ABCDE1234F") && t18.includes("IEC ABCDE1234F"));
+  check(A, "an empty Setup keeps the numbers the papers had", text(html("18")).includes("AVIPS4808H"));
+  check(A, "the LUT prints once given", C.statutoryLine(st.EXPORTER).includes("LUT No. AD27X DT 01.04.2026"));
 });
 
 /* ---- write the papers out ---------------------------------------------------- */

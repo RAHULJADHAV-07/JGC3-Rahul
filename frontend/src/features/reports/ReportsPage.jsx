@@ -142,9 +142,7 @@ export default function ReportsPage() {
                   </div>
 
                   <Card>
-                    <CardHead icon={BarChart3} title={cfg.title}>
-                      <span style={{ fontSize: 11.5, color: "var(--faint)" }}>The first five columns stay frozen while you scroll</span>
-                    </CardHead>
+                    <CardHead icon={BarChart3} title={cfg.title} hint="The first five columns stay frozen while you scroll." />
                     {cfg.rows.length
                       ? <DataTable serial columns={cfg.cols} rows={cfg.rows} rowKey={cfg.key} freeze={5} maxHeight={520} />
                       : <Empty icon={BarChart3} title="Nothing to report yet">Record a packing invoice and the balance register fills in.</Empty>}

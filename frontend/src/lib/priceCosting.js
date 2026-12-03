@@ -9,7 +9,8 @@
    against both — keep the two in step.
 
      barcode / pc    = barcode sheets a box uses × ₹ per sheet ÷ pcs per box
-     carton / pc     = ₹ per carton ÷ pcs per box
+     carton / pc     = ₹ per carton ÷ pcs per box — none when the supplier
+                       packs without cartons (Setup → Suppliers, V-7.12.0)
      transport / pc  = ₹ transport per container ÷ ( boxes per container × pcs per box )
      other / pc      = ₹ other (CHA etc.) per container ÷ the same
      commission / pc = purchase / pc × the supplier's %
@@ -30,7 +31,7 @@ export function pieceCost(purchasePc, row, params, commissionPct = row?.commissi
   const out = {
     purchase: n(purchasePc),
     barcode: packing ? (n(row?.sheets_per_box) * n(params?.barcode_sheet)) / packing : 0,
-    carton: packing ? n(params?.carton_price) / packing : 0,
+    carton: packing && row?.cartons !== false ? n(params?.carton_price) / packing : 0,
     transport: containerPcs ? n(params?.transport_fcl) / containerPcs : 0,
     other: containerPcs ? n(params?.other_fcl) / containerPcs : 0,
     commission: (n(purchasePc) * n(commissionPct)) / 100,

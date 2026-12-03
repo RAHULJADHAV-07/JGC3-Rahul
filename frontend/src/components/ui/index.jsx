@@ -1,7 +1,7 @@
 import { Fragment, forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import {
   X, Pencil, Inbox, AlertTriangle, Eye, EyeOff, Check, Circle,
-  HelpCircle, Search, ChevronRight,
+  HelpCircle, Info as InfoIcon, Search, ChevronRight,
 } from "lucide-react";
 import { passwordRules } from "../../lib/password.js";
 import { useIsMobile } from "../../lib/useIsMobile.js";
@@ -45,9 +45,9 @@ export const EditBtn = ({ onClick }) => <IconBtn bare icon={Pencil} size={14} on
 export const Card = ({ children, pad, className = "", style }) => (
   <div className={`card${pad ? " card-pad" : ""} ${className}`} style={style}>{children}</div>
 );
-export const CardHead = ({ icon: Icon, title, children }) => (
+export const CardHead = ({ icon: Icon, title, hint, children }) => (
   <div className="card-head">
-    <div className="card-title">{Icon && <Icon size={15} style={{ color: "var(--teal)" }} />}{title}</div>
+    <div className="card-title">{Icon && <Icon size={15} style={{ color: "var(--teal)" }} />}{title}{hint && <Info>{hint}</Info>}</div>
     {children && <div className="row wrap" style={{ gap: 8 }}>{children}</div>}
   </div>
 );
@@ -67,23 +67,49 @@ export const Note = ({ tone = "teal", icon: Icon, children }) => (
   <div className={`note note-${tone}`}>{Icon && <Icon size={15} style={{ flexShrink: 0, marginTop: 1 }} />}<div>{children}</div></div>
 );
 
-/* Hover-to-explain "?" — how the jargon (FIFO, 2A, RBI rate…) gets taught
-   without a manual. */
+/* Hover-to-explain "i" — how the jargon (FIFO, 2A, RBI rate…) gets taught
+   without a manual. It sits beside a label, a card, a step or a window's
+   title; the help behind it shows on hover (or on focus, for the keyboard and
+   for touch), so the screens carry the figures and the explaining waits to be
+   asked for (V-7.12.1). */
 export function Info({ children }) {
   // Centred on the icon normally; flipped to hug whichever edge it is near, so
-  // the bubble is never half off the screen on a narrow window or a phone.
+  // the bubble is never cut off by the window or card it sits in, or by a
+  // phone's screen — and opened downwards where there is too little room
+  // above it (a title, the first row of a form) to show it whole.
   const [side, setSide] = useState("mid");
+  const [down, setDown] = useState(false);
   const ref = useRef(null);
   const place = () => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
+    const el = ref.current;
+    const body = el?.querySelector(".tip-body");
+    if (!el || !body) return;
+    const r = el.getBoundingClientRect();
+    // The bubble's real size on screen — a scaled window or a zoomed page
+    // makes any guess wrong — measured unseen, then hidden again.
+    body.style.visibility = "hidden"; body.style.display = "block";
+    const b = body.getBoundingClientRect();
+    body.style.display = ""; body.style.visibility = "";
+    // What it must fit inside: the nearest box that clips (a window, a card,
+    // a scrolling table), or else the screen.
+    let box = { top: 0, left: 0, right: window.innerWidth };
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { box = p.getBoundingClientRect(); break; }
+    }
+    const left = Math.max(box.left, 0) + 6;
+    const right = Math.min(box.right, window.innerWidth) - 6;
     const mid = r.left + r.width / 2;
-    const half = Math.min(124, (window.innerWidth - 24) / 2);
-    setSide(mid - half < 12 ? "start" : mid + half > window.innerWidth - 12 ? "end" : "mid");
+    setSide(mid - b.width / 2 < left ? (r.left + b.width <= right ? "start" : "end")
+      : mid + b.width / 2 > right ? "end" : "mid");
+    setDown(r.top - Math.max(box.top, 0) < b.height + 10);
   };
   return (
-    <span ref={ref} className={`tip tip-${side}`} onMouseEnter={place} onFocus={place}>
-      <span className="tip-trigger" tabIndex={0}><HelpCircle size={13} /></span>
+    <span ref={ref} className={`tip tip-${side}${down ? " tip-down" : ""}`} onMouseEnter={place} onFocus={place}>
+      {/* Inside a label, a click on the "i" must not tick its box or toggle
+          what the label wraps — it only shows the help. */}
+      <span className="tip-trigger" tabIndex={0} role="button" aria-label="More information"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}><InfoIcon size={13} /></span>
       <span className="tip-body">{children}</span>
     </span>
   );
@@ -280,7 +306,7 @@ export function ResultState({ query, count, pending = false, loading = "Loading�
 /* Modal — a centred panel at ~75% width with enlarged type (see .modal in CSS).
    `size="sm"` narrows it to a column: right for a question with a short answer,
    where the full width would leave a confirmation stranded in white space. */
-export function Modal({ title, icon: Icon, onClose, children, footer, size, className = "" }) {
+export function Modal({ title, icon: Icon, hint, onClose, children, footer, size, className = "" }) {
   useEffect(() => {
     const h = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h);
@@ -290,7 +316,7 @@ export function Modal({ title, icon: Icon, onClose, children, footer, size, clas
     <div className="backdrop" onClick={onClose}>
       <div className={`modal${size === "sm" ? " modal-sm" : ""}${className ? ` ${className}` : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}</h3>
+          <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{hint && <Info>{hint}</Info>}</h3>
           <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
         </div>
         <div className="modal-body">{children}</div>
@@ -313,8 +339,7 @@ export function Drawer({ title, subtitle, icon: Icon, onClose, children, footer 
       <div className="drawer" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}</h3>
-            {subtitle && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>{subtitle}</div>}
+            <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{subtitle && <Info>{subtitle}</Info>}</h3>
           </div>
           <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
         </div>
@@ -329,9 +354,8 @@ export function Drawer({ title, subtitle, icon: Icon, onClose, children, footer 
 export const Step = ({ n, title, hint }) => (
   <div className="row" style={{ gap: 10, marginBottom: 10 }}>
     <span className="rail-num" style={{ width: 24, height: 24, fontSize: 11, background: "var(--brand)", color: "#fff" }}>{n}</span>
-    <div>
-      <div style={{ fontSize: 13.5, fontWeight: 650, color: "var(--ink)" }}>{title}</div>
-      {hint && <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 1 }}>{hint}</div>}
+    <div style={{ fontSize: 13.5, fontWeight: 650, color: "var(--ink)", display: "inline-flex", alignItems: "center", gap: 2 }}>
+      {title}{hint && <Info>{hint}</Info>}
     </div>
   </div>
 );

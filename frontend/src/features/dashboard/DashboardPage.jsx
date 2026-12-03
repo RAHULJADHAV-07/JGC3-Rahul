@@ -365,8 +365,8 @@ export default function DashboardPage() {
   return (
     <div className="stack">
       <Card>
-        <CardHead icon={Boxes} title={simple ? "Balance orders · PP & GRN" : "Balance orders · boxes & volume"}>
-          {!mobile && <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Pending only · click a PO header to open it</span>}
+        <CardHead icon={Boxes} title={simple ? "Balance orders · PP & GRN" : "Balance orders · boxes & volume"}
+          hint="Pending only · click a PO header to open it.">
           <Seg options={[["full", "Full board", LayoutGrid], ["simple", "Simplified", Rows3]]} value={view} onChange={setView} />
         </CardHead>
 
@@ -474,9 +474,8 @@ export default function DashboardPage() {
       </Card>
 
       <Card>
-        <CardHead icon={Ship} title={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"} · dispatch status`}>
-          {!mobile && <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Click a row to open the shipment</span>}
-        </CardHead>
+        <CardHead icon={Ship} title={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"} · dispatch status`}
+          hint="Click a row to open the shipment." />
         {invoices.length ? (mobile ? (
           <InvoiceCards rows={invRows} brand={brand} onOpen={openInv} />
         ) : (

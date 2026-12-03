@@ -142,6 +142,16 @@ class Supplier(Base):
     # item the supplier makes is taxed at it. NULL means "not set", and the
     # documents fall back to the rate the item's HSN code implies, as before.
     gst_pct = Column(Float, nullable=True)
+    # Setup → Suppliers (V-7.12.0). `cartons`: whether this supplier's goods
+    # are packed in cartons we pay for — No leaves the carton cost off its
+    # lines in Post Shipment → Costing and off its pieces on the price list.
+    # NULL reads as Yes, which is how every supplier was costed before.
+    cartons = Column(Boolean, nullable=True)
+    # The buying commission on this supplier's goods, in percent of the
+    # purchase value (Hansa 3 → 3 %). Moved here from Setup → Additional
+    # settings → Supplier commission; migrate.py carries the old board over.
+    # NULL = none.
+    commission_pct = Column(Float, nullable=True)
 
 
 class Buyer(Base):

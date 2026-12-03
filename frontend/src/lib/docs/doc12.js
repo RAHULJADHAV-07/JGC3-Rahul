@@ -1,4 +1,4 @@
-import { BV, CONTAINER_CBM, L, commonOf, ddmm, esc, exRate, fitSheet, hsnText, hsnValue, inr, supplierGst, usd, wbFixed } from "./common.js";
+import { BV, CONTAINER_CBM, L, commonOf, ddmm, esc, exRate, fitSheet, hsnText, hsnValue, inr, orderRows, poHeaderList, supplierGst, usd, wbFixed } from "./common.js";
 
 /* GST on a factory's line: its own rate when Setup → Suppliers gives it one,
    otherwise the sheet's 18 %. */
@@ -6,10 +6,11 @@ const gstOf = (ctx, supId) => supplierGst(ctx, supId) ?? 0.18;
 const pctOf = (x) => `${Number((x * 100).toFixed(2))}%`;
 
 /* A block per factory, a line per range inside it — OSWIN on its own, VP as
-   VP-PP and VP-GRN, which is how their column A reads. */
-export function boxVolBlocks(ctx) {
+   VP-PP and VP-GRN, which is how their column A reads. `lines` are the
+   invoice's (L) — or, for the purchase order's copy (12P), the order book's. */
+export function boxVolBlocks(ctx, lines = L(ctx)) {
   const bySup = new Map();
-  L(ctx).forEach((x) => {
+  lines.forEach((x) => {
     if (!bySup.has(x.supId)) bySup.set(x.supId, { code: x.sup.code || x.supId, gst: gstOf(ctx, x.supId), ranges: new Map() });
     const b = bySup.get(x.supId);
     const key = (x.it.stickerRule || "pp") === "grn" ? "GRN" : "PP";
@@ -38,7 +39,12 @@ export function boxVolBlocks(ctx) {
   }));
 }
 
-export function boxesVolumeSheet(ctx, blocks, ex) {
+/* The PO Reports copy (12P, V-7.12.0) stops at Taxable Sales (USD): the
+   first eleven of the sixteen columns. Nothing it keeps reads a column it
+   drops — the GST is the purchase × the rate in its own heading. */
+export const BV_PO_COLS = 11;
+
+export function boxesVolumeSheet(ctx, blocks, ex, cols = 16) {
   const H = (v) => ({ v, s: BV.hdC });
   /* The rate sits in the heading and every line reads it, as their sheet has
      it — unless the factories on the sheet are taxed at different rates, when
@@ -116,10 +122,10 @@ export function boxesVolumeSheet(ctx, blocks, ex) {
   const label = out.reduce((m, r) => Math.max(m, String(r[0]?.v ?? "").length), 8);
   return fitSheet({
     name: "Boxes & volume",
-    rows: out,
+    rows: out.map((r) => r.slice(0, cols)),
     heights,
     widths: [Math.max(9.85546875, label + 1.5), 10.42578125, 9.140625, 9.140625, 9.140625, 9.140625, 9.140625,
-      16, 13.28515625, 13.85546875, 12.85546875, 12.5703125, 12.28515625, 12.5703125, 12.85546875, 13.5703125],
+      16, 13.28515625, 13.85546875, 12.85546875, 12.5703125, 12.28515625, 12.5703125, 12.85546875, 13.5703125].slice(0, cols),
     defaultColWidth: 9.140625,
     defaultRowHeight: 15,
     colStyle: { font: "cal", border: false },
@@ -134,64 +140,85 @@ export function boxesVolumeSheet(ctx, blocks, ex) {
   }, { widen: false });
 }
 
-export const B_12 = (ctx) => {
-  const ex = exRate(ctx);
-  const blocks = boxVolBlocks(ctx);
+/* The paper itself. `cols` 16 is the pre-shipment sheet; 11 (BV_PO_COLS) the
+   purchase order's copy, which ends at Taxable Sales (USD). */
+function boxVolHtml(ctx, blocks, ex, { cols = 16, title, sub }) {
   // A difference of less than half a paisa is none, not "-0.00".
   const acc = (n) => (Math.abs(Number(n) || 0) < 0.005 ? 0 : Number(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cell = (v, t, val) => `<td class="r" data-t="${t}" data-v="${val}">${v}</td>`;
   const money = (n) => cell(acc(n), "num", n);
+  const cut = (cells) => cells.slice(0, cols).join("");
 
-  const lineRow = (g) => `<tr>
-      <td class="g b">${esc(g.label)}</td>
-      <td class="g b r">${esc(g.hsn == null ? g.hsnText : g.hsn.toFixed(4))}</td>
-      ${cell(g.box, "int", g.box)}
-      ${cell(wbFixed(g.vol, 2), "num", g.vol)}
-      ${cell(g.qty, "int", g.qty)}
-      ${cell(wbFixed(g.net, 3), "num3", g.net)}
-      ${cell(wbFixed(g.gross, 3), "num3", g.gross)}
-      ${money(g.pur)}${money(g.pur * g.gst)}${money(g.pur * (1 + g.gst))}
-      ${money(g.usd)}${money(g.inr)}${money(g.inr * g.gst)}${money(g.inr * (1 + g.gst))}
-      ${money(g.usd * ex)}${money(g.inr - g.usd * ex)}
-    </tr>`;
+  const lineRow = (g) => `<tr>${cut([
+    `<td class="g b">${esc(g.label)}</td>`,
+    `<td class="g b r">${esc(g.hsn == null ? g.hsnText : g.hsn.toFixed(4))}</td>`,
+    cell(g.box, "int", g.box), cell(wbFixed(g.vol, 2), "num", g.vol), cell(g.qty, "int", g.qty),
+    cell(wbFixed(g.net, 3), "num3", g.net), cell(wbFixed(g.gross, 3), "num3", g.gross),
+    money(g.pur), money(g.pur * g.gst), money(g.pur * (1 + g.gst)),
+    money(g.usd), money(g.inr), money(g.inr * g.gst), money(g.inr * (1 + g.gst)),
+    money(g.usd * ex), money(g.inr - g.usd * ex),
+  ])}</tr>`;
 
   const totalRow = (label, rows) => {
-    const t = (k) => rows.reduce((s, g) => s + (Number(g[k]) || 0), 0);
+    const t = (k) => rows.reduce((n, g) => n + (Number(g[k]) || 0), 0);
     const g = { box: t("box"), vol: t("vol"), qty: t("qty"), net: t("net"), gross: t("gross"), pur: t("pur"), usd: t("usd"), inr: t("inr") };
-    const purGst = rows.reduce((s, x) => s + x.pur * x.gst, 0);
-    const saleGst = rows.reduce((s, x) => s + x.inr * x.gst, 0);
-    return `<tr class="g b">
-      <td class="g b">${label}</td><td class="g"></td>
-      <td class="r g">${g.box}</td><td class="r g">${wbFixed(g.vol, 2)}</td><td class="r g">${g.qty}</td>
-      <td class="r g">${wbFixed(g.net, 3)}</td><td class="r g">${wbFixed(g.gross, 3)}</td>
-      <td class="r g">${acc(g.pur)}</td><td class="r g">${acc(purGst)}</td><td class="r g">${acc(g.pur + purGst)}</td>
-      <td class="r g">${acc(g.usd)}</td><td class="r g">${acc(g.inr)}</td><td class="r g">${acc(saleGst)}</td>
-      <td class="r g">${acc(g.inr + saleGst)}</td><td class="r g">${acc(g.usd * ex)}</td>
-      <td class="r g">${acc(g.inr - g.usd * ex)}</td></tr>`;
+    const purGst = rows.reduce((n, x) => n + x.pur * x.gst, 0);
+    const saleGst = rows.reduce((n, x) => n + x.inr * x.gst, 0);
+    return `<tr class="g b">${cut([
+      `<td class="g b">${label}</td>`, '<td class="g"></td>',
+      `<td class="r g">${g.box}</td>`, `<td class="r g">${wbFixed(g.vol, 2)}</td>`, `<td class="r g">${g.qty}</td>`,
+      `<td class="r g">${wbFixed(g.net, 3)}</td>`, `<td class="r g">${wbFixed(g.gross, 3)}</td>`,
+      `<td class="r g">${acc(g.pur)}</td>`, `<td class="r g">${acc(purGst)}</td>`, `<td class="r g">${acc(g.pur + purGst)}</td>`,
+      `<td class="r g">${acc(g.usd)}</td>`, `<td class="r g">${acc(g.inr)}</td>`, `<td class="r g">${acc(saleGst)}</td>`,
+      `<td class="r g">${acc(g.inr + saleGst)}</td>`, `<td class="r g">${acc(g.usd * ex)}</td>`,
+      `<td class="r g">${acc(g.inr - g.usd * ex)}</td>`,
+    ])}</tr>`;
   };
 
   const all = blocks.flatMap((b) => b.rows);
-  const spacer = `<tr class="g">${Array(16).fill('<td class="g"></td>').join("")}</tr>`;
-  const volume = all.reduce((s, g) => s + g.vol, 0);
+  const spacer = `<tr class="g">${Array(cols).fill('<td class="g"></td>').join("")}</tr>`;
+  const volume = all.reduce((n, g) => n + g.vol, 0);
   const footRow = (label, value) => `<tr><td class="g b">${label}</td><td class="g"></td><td class="g"></td>
-      <td class="r g b">${wbFixed(value, 2)}</td>${Array(12).fill('<td class="g"></td>').join("")}</tr>`;
+      <td class="r g b">${wbFixed(value, 2)}</td>${Array(cols - 4).fill('<td class="g"></td>').join("")}</tr>`;
 
   const rates = [...new Set(all.map((g) => g.gst))];
   const one = rates.length <= 1 ? (rates[0] ?? 0.18) : null;
   const rateTh = one != null ? pctOf(one) : "GST";
-  const html = `<div class="title">SHIPMENT BOXES &amp; VOLUME</div>
-    <div class="sub">Invoice ${esc(ctx.inv.invoiceNo)} DT ${ddmm(ctx.inv.date)} · GST ${one != null ? pctOf(one) : "as per supplier"} · Rate @ Rs. ${ex}/$</div>
+  const heads = ["", "HSN", "BOX", "VOLUME", "QUANTITY", "NET WT", "GROSS WT", "Taxable Purchase", rateTh,
+    "Total Pur value", "Taxable Sales (USD)", "Taxable Sales (INR)", rateTh, "Total Sale value", String(ex), "DIFF"];
+  return `<div class="title">${title}</div>
+    <div class="sub">${sub(one)}</div>
     <table class="wb">
-      <tr>
-        <th class="g"></th><th class="g">HSN</th><th class="g">BOX</th><th class="g">VOLUME</th><th class="g">QUANTITY</th>
-        <th class="g">NET WT</th><th class="g">GROSS WT</th><th class="g">Taxable Purchase</th><th class="g">${rateTh}</th>
-        <th class="g">Total Pur value</th><th class="g">Taxable Sales (USD)</th><th class="g">Taxable Sales (INR)</th>
-        <th class="g">${rateTh}</th><th class="g">Total Sale value</th><th class="g">${ex}</th><th class="g">DIFF</th>
-      </tr>
+      <tr>${heads.slice(0, cols).map((h) => `<th class="g">${esc(h)}</th>`).join("")}</tr>
       ${blocks.map((b) => b.rows.map(lineRow).join("") + totalRow("TOTAL", b.rows) + spacer).join("")}
       ${totalRow("TOTAL", all)}
       ${footRow("CAPACITY", CONTAINER_CBM)}
       ${footRow("BALANCE", CONTAINER_CBM - volume)}
     </table>`;
+}
+
+export const B_12 = (ctx) => {
+  const ex = exRate(ctx);
+  const blocks = boxVolBlocks(ctx);
+  const html = boxVolHtml(ctx, blocks, ex, {
+    title: "SHIPMENT BOXES &amp; VOLUME",
+    sub: (one) => `Invoice ${esc(ctx.inv.invoiceNo)} DT ${ddmm(ctx.inv.date)} · GST ${one != null ? pctOf(one) : "as per supplier"} · Rate @ Rs. ${ex}/$`,
+  });
   return { name: "Shipment_Boxes_Volume", html, sheet: boxesVolumeSheet(ctx, blocks, ex) };
+};
+
+/* 12P · Boxes & volume of the purchase order (PO Reports, V-7.12.0) — the
+   pre-shipment sheet raised off the order book instead of an invoice: what the
+   order comes to in boxes, volume, weight and value, factory by factory, up to
+   its taxable sales in dollars. The rupee half and the difference belong to the
+   shipment and stay on the pre-shipment copy. */
+export const B_12P = (ctx) => {
+  const ex = exRate(ctx);
+  const blocks = boxVolBlocks(ctx, orderRows(ctx));
+  const html = boxVolHtml(ctx, blocks, ex, {
+    cols: BV_PO_COLS,
+    title: "PURCHASE ORDER BOXES &amp; VOLUME",
+    sub: (one) => `PO ${esc(poHeaderList(ctx))} · GST ${one != null ? pctOf(one) : "as per supplier"}`,
+  });
+  return { name: "PO_Boxes_Volume", html, sheet: boxesVolumeSheet(ctx, blocks, ex, BV_PO_COLS) };
 };

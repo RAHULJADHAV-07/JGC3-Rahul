@@ -169,6 +169,8 @@ class Areas(Guarded):
         # commission board is Additional settings, either Setup right.
         allowed[("PUT", "/api/costing/params")] = {"reports.costing", "reports.prices"}
         allowed[("PUT", "/api/options/commission")] = {"setup.items", "setup.parties"}
+        # Setup → Statutory details (V-7.12.0): either Setup right.
+        allowed[("PUT", "/api/options/statutory")] = {"setup.items", "setup.parties"}
         for perm in ALL_PERMS:
             self.sign_in(self.user(email=f"w-{perm.replace('.', '-')}@jaikvin-test.com", access=[perm]))
             for (method, url), who in allowed.items():

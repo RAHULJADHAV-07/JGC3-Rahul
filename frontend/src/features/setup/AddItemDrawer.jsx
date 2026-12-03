@@ -4,7 +4,7 @@ import { Btn, Field, Input, Select, Drawer, Step } from "../../components/ui/ind
 import { useSuppliers, useCreateItem } from "../../api/hooks.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { EMPTY_ITEM } from "../../lib/constants.js";
-import { itemSections, ITEM_NUM } from "./itemFields.js";
+import { itemSections, ITEM_NUM, standardBoxes } from "./itemFields.js";
 import PackagingSelect, { GroupSelect } from "./PackagingSelect.jsx";
 import { num } from "../../lib/format.js";
 
@@ -15,7 +15,18 @@ export default function AddItemDrawer({ onClose }) {
   const create = useCreateItem();
   const toast = useToast();
   const [f, setF] = useState({ ...EMPTY_ITEM });
-  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const set = (k, v) => setF((p) => {
+    const next = { ...p, [k]: v };
+    /* Picking a Kiran, VP or Hansa supplier fills the boxes a container takes
+       with their 500, unless a figure has been typed (V-7.12.0). */
+    if (k === "supplier_id") {
+      const was = standardBoxes(suppliers.find((x) => x.id === p.supplier_id));
+      const now = standardBoxes(suppliers.find((x) => x.id === v));
+      const cur = p.boxes_per_container;
+      if (cur === "" || cur == null || Number(cur) === 0 || (was && Number(cur) === was)) next.boxes_per_container = now ?? "";
+    }
+    return next;
+  });
 
   const supOpts = useMemo(
     () => suppliers.map((s) => ({ value: s.id, label: `${s.code} — ${s.name}` })),

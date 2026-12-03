@@ -98,7 +98,8 @@ export default function PackingPage() {
         <Card>
           <CardHead icon={Boxes} title={pendingBoxes
             ? `${pendingBoxes} boxes owed${supFilter ? ` by ${supCode(supFilter)}` : " to the buyer"}`
-            : supFilter ? `${supCode(supFilter)} owes nothing` : "Every order is filled"}>
+            : supFilter ? `${supCode(supFilter)} owes nothing` : "Every order is filled"}
+            hint="Oldest order first — the order FIFO clears them in.">
             <Select className="input-sm" style={{ width: 220 }} value={supFilter} onChange={(e) => setSupFilter(e.target.value)}>
               <option value="">All suppliers{allPendingBoxes ? ` · ${allPendingBoxes} boxes` : ""}</option>
               {owingSuppliers.map((s) => {
@@ -107,7 +108,6 @@ export default function PackingPage() {
               })}
             </Select>
             {supFilter && <Btn size="sm" variant="ghost" onClick={() => setSupFilter("")}>Clear</Btn>}
-            <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Oldest order first — the order FIFO clears them in</span>
           </CardHead>
           {pendingRows.length ? (
             <>

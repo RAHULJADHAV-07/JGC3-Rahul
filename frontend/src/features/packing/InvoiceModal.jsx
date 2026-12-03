@@ -83,7 +83,7 @@ export default function InvoiceModal({ inv, onEditShip, onClose }) {
     buyerAmt: a.buyerAmt + x.buyerAmt, supAmt: a.supAmt + x.supAmt,
   }), { boxes: 0, pieces: 0, volume: 0, buyerAmt: 0, supAmt: 0 });
 
-  const ctx = () => docCtx({ invoice: inv, items, buyers, suppliers, poLines, invoices, sequence, groups: itemGroups, hidden, colRules, packRule: opts?.packaging_rules });
+  const ctx = () => docCtx({ invoice: inv, items, buyers, suppliers, poLines, invoices, sequence, groups: itemGroups, hidden, colRules, packRule: opts?.packaging_rules, statutory: opts?.statutory });
   const grab = (no) => { buildDocument(no, ctx()); toast(`${docFullTitle(no)} downloaded`); };
 
   /* Rates and amounts are held off screen like everywhere else; the invoice

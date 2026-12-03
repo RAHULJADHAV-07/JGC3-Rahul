@@ -17,6 +17,7 @@ import { calibriLines, calibriRunLines } from "../calibri.js";
 import { boreMm } from "../sequence.js";
 import { shipMode, flightLegs } from "../modes.js";
 import { cleanPack, fromOrders, packKind } from "../packaging.js";
+import { roundGross, roundsGross } from "../weights.js";
 
 // The supplier order prints on the letterhead, so the mark is fetched up front.
 primeLogo();
@@ -167,8 +168,9 @@ export function airMargin(ctx, rows, totalUsd, { inr: withInr = true, at = AIR_M
   const a = airOf(ctx);
   if (!a) return [];
   const s = ctx.inv.ship || {};
-  const net = Number(s.netWt) || sum(rows, "netTotal");
-  const gross = Number(s.grossWt) || sum(rows, "grossTotal");
+  // Worked out from the packing list since V-7.12.0 — never typed.
+  const net = sum(rows, "netTotal");
+  const gross = sum(rows, "grossTotal");
   const [nt, gr, sk, tw, fr, fb] = at;
   const out = [
     [nt, "Nett Wt.", "lbl"], [nt + 1, net, "wt"], [nt + 2, "KGS", "txt"],
@@ -262,6 +264,11 @@ export function L(ctx) {
   return withBlocks(ctx, kept.map((r, i) => [r, i]).sort((a, b) => ctx.cmpItems(a[0].it, b[0].it) || a[1] - b[1]).map(([r]) => r));
 }
 
+/* What a line's share of the rounding to 100 kg (lib/weights.js) adds to its
+   gross formula on a worksheet — "+12.345", "-3.2" or nothing — so the sheet
+   totals to the round figure the papers state. */
+export const grossAdjF = (a) => (a ? `${a > 0 ? "+" : "-"}${Math.abs(Math.round(a * 1000) / 1000)}` : "");
+
 /* Each row told which block of its range it sits in (Setup → Item groups —
    Oswin's PMF pipes, by default), and the first row of every block given the
    heading it opens: `blockHead`. A list that is all one block gets no
@@ -308,7 +315,7 @@ function invoiceLines(ctx) {
      good). A line without one — an API that predates it — takes the next
      number down the invoice, as every line once did. */
   let sr = Number(ctx.inv.serialStart) || marksStart(ctx);
-  return ctx.inv.lines.map((l) => {
+  const out = ctx.inv.lines.map((l) => {
     const master = ctx.items.find((x) => x.id === l.itemId) || l.item || {};
     /* Priced as invoiced, not as the master reads today. Everything else —
        packing, volume, weights, stickers — is a physical fact of the item and
@@ -347,8 +354,21 @@ function invoiceLines(ctx) {
     // Excel formulas so the sticker and sheet counts follow the box count.
     const stkPerBox = ttl * (Number(it.labelSpoilage) || 1);
     const typeUp = Number(it.typeUp) || 0;
-    return { it, sup: supFor(ctx, l.supplierId), supId: l.supplierId, boxes, packing, pieces, volTotal, netTotal, grossTotal, fobPc, fobTotal, valUnit, valTotal, rbiTotal, rateKg, bg, pc, ttl, stkPerBox, typeUp, stickers, sheets, range, pos };
+    return { it, sup: supFor(ctx, l.supplierId), supId: l.supplierId, boxes, packing, pieces, volTotal, netTotal, grossTotal, fobPc, fobTotal, valUnit, valTotal, rbiTotal, rateKg, bg, pc, ttl, stkPerBox, typeUp, stickers, sheets, range, pos, grossAdj: 0 };
   });
+  /* The gross brought to the nearest 100 kg over the five heaviest lines
+     (lib/weights.js, V-7.12.0) — worked out over the whole invoice, before
+     anything is narrowed to one supplier, so a line weighs the same on every
+     paper. By air it stays as packed. */
+  if (roundsGross(ctx.inv.ship)) {
+    const { adj } = roundGross(out.map((r) => r.grossTotal));
+    out.forEach((r, i) => {
+      if (!adj[i]) return;
+      r.grossAdj = adj[i];
+      r.grossTotal = Math.round((r.grossTotal + adj[i]) * 1000) / 1000;
+    });
+  }
+  return out;
 }
 
 // Buyer-order-stage rows — aggregate the whole order book by item (docs 2A–6)
@@ -439,8 +459,18 @@ export function exporterBlock(ctx) {
   return `<div class="lg">${esc(E.name)}</div><div class="sub">${esc(E.sub)}</div>
     <div class="sub">${esc(E.addr)}</div>
     <div class="sub">Tel: ${esc(E.tel)} &nbsp;E-Mail: ${esc(E.email)}</div>
-    <div class="sub">IEC ${esc(E.iec)} &nbsp;GSTIN ${esc(E.gstin)} &nbsp;PAN ${esc(E.pan)}</div>`;
+    <div class="sub">IEC ${esc(E.iec)} &nbsp;GSTIN ${esc(E.gstin)} &nbsp;PAN ${esc(E.pan)}</div>${statutoryLine(E) ? `
+    <div class="sub">${esc(statutoryLine(E))}</div>` : ""}`;
 }
+
+/* The exporter's other registrations, as Setup → Statutory details keeps them
+   (V-7.12.0) — "LUT No. AD270326012345X DT 01.04.2026 · RCMC No. … · MSME
+   No. …", each only once it is filled in. */
+export const statutoryLine = (E) => [
+  E?.lut && `LUT No. ${E.lut}${E.lutDate ? ` DT ${E.lutDate}` : ""}`,
+  E?.rcmc && `RCMC No. ${E.rcmc}${E.rcmcDate ? ` DT ${E.rcmcDate}` : ""}`,
+  E?.msme && `MSME No. ${E.msme}`,
+].filter(Boolean).join("  ·  ");
 
 // Two-column masthead: exporter identity (left) + invoice / shipment meta (right)
 export function masthead(ctx, docTitle, opts = {}) {
@@ -3639,10 +3669,11 @@ export function packagesMade(rows) {
   return `${sum(rows, "boxes")} PACKAGES${split ? ` ${split}` : ""}`;
 }
 
-/* The same, but a "No & kinds of pkgs" typed on the shipment wins. If what was
-   typed does not itself say cartons or bundles, the split is added after it. */
+/* The packages as every paper words them. Counted, never typed (V-7.12.0): the
+   shipment no longer asks for "No & kinds of pkgs", so a figure typed on an
+   older one is not read either — it could not be corrected any more. */
 export function packagesText(ctx, rows) {
-  const typed = String(ctx.inv.ship?.pkgs || "").trim();
+  const typed = "";
   // By air the cartons travel strapped to skids, and the papers say how many.
   const skids = airOf(ctx)?.skidsText || "";
   const withSkids = (t) => (skids && !/skid|pallet/i.test(t) ? `${t} ${skids}` : t);
@@ -3971,7 +4002,7 @@ export function cha22Rows(ctx) {
       [3, "Nett Weight (KGS)", "l b"], [3, "Gross Weight (KGS)", "lrt b"]),
     R([3, airOf(ctx) ? String(airOf(ctx).skids || "") : s.container || "", "lr"],
       [2, airOf(ctx) ? (airOf(ctx).skidWt ? airOf(ctx).skidWt.toFixed(3) : "") : s.seal || "", "lr b"],
-      [3, wt(s.netWt, "netTotal"), "l l"], [3, wt(s.grossWt, "grossTotal"), "lr l"]),
+      [3, wt(0, "netTotal"), "l l"], [3, wt(0, "grossTotal"), "lr l"]),
     R([3, "", "lrb"], [2, "", "lrb"], [3, "", "lb"], [3, "", "lrb l"]),
     R([3, "Freight.", "lrt b"], [2, airOf(ctx) ? "Air Waybill" : "Number of Original BL", "lrt b"], [6, "Delivery of Goods", "lrt b"]),
     R([3, airOf(ctx) && !airOf(ctx).fob ? "Prepaid" : "Payable at Destination", "lr"], [2, airOf(ctx) ? airOf(ctx).awbNo : "SEAWAY", "lr"],
@@ -4161,22 +4192,35 @@ function supBand(ctx, band, R) {
       [1, r.sup.name ? `M/s. ${r.sup.name}` : "", "lrtb"],
       [1, (r.sup.place || "").toUpperCase(), "lrtb"],
       [1, r.sup.gstin || "", "lrtb"],
-      /* The supplier's own tax invoice against this shipment, and its date.
-         Nothing in this system records either — the e-way bill (10) leaves the
-         same two for whoever keys it in — so the columns are ruled and left
-         blank rather than filled with something invented. */
-      [1, "", "lrtb"], [1, "", "lrtb"],
+      /* The supplier's own tax invoice against this shipment, and its date —
+         as Shipment details → step 1 records them for each supplier
+         (V-7.12.0). Blank until they are. */
+      [1, supInvoiceOf(ctx, r.supId).no, "lrtb"], [1, supInvoiceOf(ctx, r.supId).date, "lrtb"],
     )),
     { cells: [[8, "", "-"]] },
   ];
+}
+
+/* A supplier's own tax invoice for the goods on this shipment — its number
+   and its date, as step 1 of the shipment details records them
+   (`vehicles[supplier].invNo / invDate`, V-7.12.0). Until step 1 has been
+   saved with them, a supplier on this invoice reads this invoice's own number
+   and date — what step 1 starts them at (V-7.12.1); one cleared there stays
+   blank. */
+export function supInvoiceOf(ctx, sid) {
+  const inv = ctx.inv || {};
+  const v = (inv.vehicles || {})[sid] || {};
+  const onIt = !!sid && (inv.lines || []).some((l) => l.supplierId === sid);
+  const no = v.invNo ?? (onIt ? inv.invoiceNo : "");
+  const date = v.invDate ?? (onIt ? inv.date : "");
+  return { no: String(no || "").trim(), date: date ? ddmm(date) : "" };
 }
 
 /* The packages alone — "519 Pkgs" (V-7.10.3): the number the typed "No & kinds
    of pkgs" starts with, or the boxes counted; the cartons-and-bundles split is
    left to the other papers. */
 export function supPkgs(ctx) {
-  const n = /\d+/.exec(String(ctx.inv.ship?.pkgs || ""));
-  return `${n ? Number(n[0]) : sum(L(ctx), "boxes")} Pkgs`;
+  return `${sum(L(ctx), "boxes")} Pkgs`;
 }
 
 export function sup23Rows(ctx) {
@@ -4492,12 +4536,12 @@ export function si26Rows(ctx) {
       [1, "GROSS WEIGHT", "lrt b c g"]),
     /* The marks stand five rows deep and the description ten, so the rows under
        them give a cell for the columns those two cover before their own. */
-    ...[["", kg(s.grossWt, "grossTotal"), "lr c"], ["", "KGS", "lr b c g"],
+    ...[["", kg(0, "grossTotal"), "lr c"], ["", "KGS", "lr b c g"],
       ["", "", "lr c g"], ["", "", "lr c g"]]
       .map(([, v, k]) => R([1, "", CHA_HELD], [2, "", CHA_HELD], [1, v, k])),
     R([1, "CONTAINER NO :", "lr b g"], [2, "", CHA_HELD], [1, "", "lrb c g"]),
     R([1, s.container || "", "lr"], [2, "", CHA_HELD], [1, "NET WEIGHT", "lrt b c g"]),
-    R([1, "", "lr g"], [2, "", CHA_HELD], [1, kg(s.netWt, "netTotal"), "lr c"]),
+    R([1, "", "lr g"], [2, "", CHA_HELD], [1, kg(0, "netTotal"), "lr c"]),
     R([1, "A/SEAL NO : ", "lr b g"], [2, "", CHA_HELD], [1, "KGS", "lr b c g"]),
     R([1, s.seal || "", "lr"], [2, "", CHA_HELD], [1, "", "lr c g"]),
     R([1, "", "lr g"], [2, "", "lr"], [1, "", "lr c g"]),
@@ -4554,8 +4598,8 @@ export function awb26aRows(ctx) {
   const H = (h, ...cells) => ({ cells, h });
   const shipper = [`${E.name || ""},`, ...wrapTo(E.addr, 34, 3)].filter(Boolean).join("\n").toUpperCase();
   const party = siParty("MESSRS", b);
-  const gross = Number(s.grossWt) || sum(rows, "grossTotal");
-  const net = Number(s.netWt) || sum(rows, "netTotal");
+  const gross = sum(rows, "grossTotal");
+  const net = sum(rows, "netTotal");
   const hs = siHsnTable(rows);
   const side = (cells, h) => ({ cells: [[1, "", "lr g"], ...cells, [1, "", "lr c g"]], ...(h ? { h } : {}), wide: true });
   const table = [
@@ -4872,6 +4916,13 @@ export function csCosting(ctx, arr) {
 }
 
 /* One sheet's worth of the form, for one factory. */
+/* "KP/26-27/0412 DT 02.05.2026" — the supplier's invoice in the cost sheet's
+   "BE / invoice No & Date" column. */
+const csInvoice = (ctx, sp) => {
+  const { no, date } = supInvoiceOf(ctx, sp?.id);
+  return no ? `${no}${date ? ` DT ${date}` : ""}` : "";
+};
+
 export function cs28Rows(ctx, sp, arr) {
   const R = (...cells) => ({ cells });
   const H = (h, ...cells) => ({ cells, h });
@@ -4927,11 +4978,11 @@ export function cs28Rows(ctx, sp, arr) {
     R([12, "(B) Details of Raw Materials of Indian Origin", "- g"]),
     R([12, "", "b g"]),
     ...head(),
-    /* The factory's own invoice for the material is not recorded here, so the
-       column it is entered in is ruled and left, as the weighbridge's ticket is
-       on the gross-mass declaration. */
+    /* The factory's own invoice for the material — its number and date as
+       step 1 of the shipment details records them (V-7.12.0); ruled and left
+       blank until they are. */
     R([1, "1", "lrtb c g"], [2, CS_MATERIAL.name, "lrtb g"], [1, CS_MATERIAL.origin, "lrtb g"],
-      [1, CS_MATERIAL.hs, "lrtb c g"], [2, "", "lrtb"], [1, CS_MATERIAL.unit, "lrtb g"],
+      [1, CS_MATERIAL.hs, "lrtb c g"], [2, csInvoice(ctx, sp), "lrtb w"], [1, CS_MATERIAL.unit, "lrtb g"],
       [2, "100%", "lrtb c g"], [2, money(c.purchase), "lrtb l"]),
     blank(),
     blank(),
@@ -5524,7 +5575,10 @@ export const cwdDate = (s) => slashDate(s).replace(/\//g, " / ");
    the tare is the container's, and it is the form's own. */
 export function cwd34(ctx) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
-  const cargo = Number(s.grossWt) || sum(L(ctx), "grossTotal");
+  const cargo = sum(L(ctx), "grossTotal");
+  /* The tare off the container's door, as step 2 of the shipment details takes
+     it (V-7.12.0); the form's own figure until it is typed. */
+  const tare = Number(s.tareWt) > 0 ? Number(s.tareWt) : CWD_TARE;
   const kg = (n) => Number(n || 0).toFixed(3);
   const line = (parts, sep = ", ") => parts.filter(Boolean).join(sep);
   return {
@@ -5537,9 +5591,13 @@ export function cwd34(ctx) {
         b.country ? `(${b.country})` : ""], ", "),
       b.tel ? `Tel : +${b.tel}` : "",
     ].filter(Boolean),
-    tare: kg(CWD_TARE),
+    tare: kg(tare),
     cargo: kg(cargo),
-    gross: kg(CWD_TARE + cargo),
+    gross: kg(tare + cargo),
+    /* The goods as the commercial invoice names them on its "Invoice of" line
+       (31), so the two papers describe the same container in the same words
+       (V-7.12.0). The form's own wording stands in for an invoice with none. */
+    commodity: buyerGoods(invoiceBands(ctx, CI_BUYER_BANDS)) || CWD_COMMODITY,
     name: SIGNATORY.toUpperCase(),
     date: cwdDate(ctx.inv.ship?.blDate || ctx.inv.date),
   };

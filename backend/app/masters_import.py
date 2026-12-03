@@ -25,7 +25,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from . import models, options
+from . import calc, models, options
 
 SEED_PATH = Path(__file__).resolve().parent / "data" / "masters_seed.json"
 
@@ -135,6 +135,11 @@ def import_masters(db: Session, seed: dict | None = None,
         obj = existing.get(key)
         if obj is None:
             fields = {f: row.get(f) for f in ITEM_FIELDS if f in row}
+            # Kiran, VP and Hansa fill a container at 500 boxes (V-7.12.0).
+            if fields.get("boxes_per_container") is None and sup is not None:
+                bpc = calc.standard_boxes(sup.code) or calc.standard_boxes(sup.name)
+                if bpc:
+                    fields["boxes_per_container"] = bpc
             db.add(models.Item(supplier_id=sup_id, **fields))
             stats["items"]["created"] += 1
         elif overwrite_existing and _apply(obj, row, ITEM_FIELDS):

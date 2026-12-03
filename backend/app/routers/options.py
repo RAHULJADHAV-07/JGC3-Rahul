@@ -31,6 +31,8 @@ def all_options(db: Session = Depends(get_db)):
     out["item_groups"] = options.get_groups(db)
     out["packaging_rules"] = options.get_pack_rules(db)
     out["supplier_commission"] = options.get_commission(db)
+    # Setup → Statutory details (V-7.12.0): what the papers print for the exporter.
+    out["statutory"] = options.get_statutory(db)
     out["labels"] = {key: label for key, (label, _) in options.LISTS.items()}
     # Which modes of transport each port / term serves (Setup ticks them).
     out["modes"] = {key: options.get_modes(db, key) for key in options.MODE_LISTS}
@@ -215,3 +217,14 @@ def save_commission(rows: list[schemas.CommissionRow] = Body([], embed=True, max
     if gone:
         raise HTTPException(404, "A supplier on the commission board no longer exists — reload and try again")
     return {"rows": options.save_commission(db, [r.model_dump() for r in rows])}
+
+
+# ---------- statutory details (V-7.12.0) ----------
+
+@router.put("/statutory", dependencies=[Depends(_write)])
+def save_statutory(values: dict = Body({}, embed=True), db: Session = Depends(get_db)):
+    """{pan, gstin, gstin_since, iec, lut_no, lut_date, rcmc_no, rcmc_date, msme_no}
+    — the exporter's numbers, as every paper prints them."""
+    if len(values) > 40:
+        raise HTTPException(422, "Too many fields")
+    return {"values": options.save_statutory(db, values)}

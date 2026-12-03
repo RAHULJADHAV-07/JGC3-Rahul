@@ -28,7 +28,7 @@ export const itemSections = (supOpts) => [
       { key: "net_per_box", label: "Nett weight / box (kg)", type: "number", step: "0.001" },
       { key: "gross_per_box", label: "Gross weight / box (kg)", type: "number", step: "0.001" },
       { key: "boxes_per_container", label: "Boxes per container", type: "number", step: "1",
-        hint: "Standard container capacity — e.g. PP1509: 500. Times the pieces per box, the price list spreads a container's transport and other charges over it. Blank (0) works it out from the volume." },
+        hint: "Standard container capacity — Kiran, VP and Hansa items 500; Oswin's to follow. Times the pieces per box, the price list spreads a container's transport and other charges over it. Blank (0) works it out from the volume." },
     ],
   },
   {
@@ -66,3 +66,13 @@ export const itemSchema = (supOpts) =>
 export const ITEM_NUM = ["pack_unit", "packing", "volume", "net_per_box", "gross_per_box",
   "bg_per_box", "p_per_box", "type_up", "sticker_mult", "stickers_fixed", "label_spoilage",
   "unit_value", "unit_fob100", "boxes_per_container"];
+
+/* Boxes a standard container takes, for a new item of a supplier whose figure
+   is known (V-7.12.0): Kiran, VP and Hansa fill one at 500 boxes. Oswin's is to
+   come, so its items are left blank. Mirrors calc.standard_boxes. */
+export const STANDARD_BPC = 500;
+export function standardBoxes(sup) {
+  const t = `${sup?.code || ""} ${sup?.name || ""}`.trim();
+  if (!t || /oswin/i.test(t)) return null;
+  return /\bkiran\b|\bhansa\b|\bvp\b|^vp/i.test(t) ? STANDARD_BPC : null;
+}

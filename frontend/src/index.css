@@ -812,6 +812,16 @@ textarea {
   right: 0;
   transform: none;
 }
+/* Opened downwards where there is no room above it (see `Info`). */
+.tip-down > .tip-body {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+/* The bubble reads as help text wherever it sits — not in a title's weight. */
+.tip > .tip-body {
+  letter-spacing: normal;
+  text-transform: none;
+}
 [data-theme="dark"] .tip > .tip-body {
   background: var(--surface-3);
   border: 1px solid var(--border-2);

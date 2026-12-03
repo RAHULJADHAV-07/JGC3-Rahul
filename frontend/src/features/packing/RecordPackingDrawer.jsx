@@ -24,6 +24,10 @@ import { legsFromPlaced } from "../../lib/packaging.js";
 /* Record packing — boxes clear the oldest open order first (FIFO), or come off
    the orders chosen for each item, under the item itself (Custom PO).
 
+   The shipment's terms, its proforma number and date and the shipping mark are
+   given here too (V-7.12.0): they are settled by the time the goods are
+   packed, and every paper reads them off the invoice.
+
    The RBI reference rate lives here, not at order entry: it is the rate on
    the day the goods were packed, which is what the customs invoice and the
    bank need. Serial (carton) numbers start here too — allotted when the
@@ -324,7 +328,13 @@ export default function RecordPackingDrawer({ onClose }) {
           <div className="grid-3" style={{ marginTop: 12 }}>
             {/* The mode decides which ports and terms are offered beside it. */}
             <ModePicker value={shipMode(ship)} onChange={(mode) => setShip((p) => ({ ...p, mode }))} />
-            <ShipTermsFields ship={ship} onSet={(patch) => setShip((p) => ({ ...p, ...patch }))} buyer={buyer} />
+            {/* The proforma and the shipping mark are known when the goods are
+                packed, so they are given here (V-7.12.0) — every paper reads
+                them off the invoice; Edit changes them later. */}
+            <ShipTermsFields ship={ship} onSet={(patch) => setShip((p) => ({ ...p, ...patch }))} buyer={buyer} show={{ proforma: true }} />
+            <Field label="Shipping mark" hint="Just the mark — the papers add NOS and the carton numbers. Left empty, no mark is printed.">
+              <Input value={ship.marks || ""} onChange={(e) => setShip((p) => ({ ...p, marks: e.target.value }))} placeholder="e.g. GDW" />
+            </Field>
             <Field label="Deduct boxes from" hint="FIFO clears the oldest open order first. Custom PO lets you choose, for each item, the order its boxes come off.">
               <Select value={allocation} onChange={(e) => setAllocation(e.target.value)} aria-label="Deduct boxes from">
                 <option value="fifo">FIFO — oldest order first</option>

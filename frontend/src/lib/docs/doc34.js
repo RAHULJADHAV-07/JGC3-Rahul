@@ -1,4 +1,4 @@
-import { CWD_BLUE, CWD_BOX, CWD_CARGO, CWD_CLOSE, CWD_COMMODITY, CWD_METHOD, CWD_NOTES, CWD_RING, CWD_STATUS, CWD_UNIT, cwd34, esc, fitSheet, formGrid } from "./common.js";
+import { CWD_BLUE, CWD_BOX, CWD_CARGO, CWD_CLOSE, CWD_METHOD, CWD_NOTES, CWD_RING, CWD_STATUS, CWD_UNIT, cwd34, esc, fitSheet, formGrid } from "./common.js";
 import { SIGN_SRC, STAMP_SRC, imgTag, signImage, stampImage } from "../logo.js";
 import { buildDOCX } from "../docx.js";
 
@@ -61,7 +61,7 @@ export function cwd34Html(ctx) {
       <tr><td class="k">Cargo Type:</td>${opts(CWD_CARGO, CWD_RING.cargo)}<td></td></tr>
       <tr><td class="k">Container Type:</td>${opts(CWD_BOX.slice(0, 3), CWD_RING.box)}
         <td class="oth">${esc(CWD_BOX[3])}<div class="spec">Please specify:</div></td><td></td></tr>
-      <tr><td class="k">Commodity:</td><td class="cmd" colspan="5">${esc(CWD_COMMODITY)}</td></tr>
+      <tr><td class="k">Commodity:</td><td class="cmd" colspan="5">${esc(d.commodity)}</td></tr>
       <tr><td class="k b">Weight:</td><td class="wh b">Container Tare Weight:</td>
         <td class="wh b" colspan="2">Cargo &amp; Packaging<br>Weight:</td>
         <td class="wh b" colspan="2">Container&amp; Cargo Gross Weight:</td></tr>
@@ -152,7 +152,7 @@ export function cwd34Sheet(ctx, name) {
      sixth of the run is left clear — as their form rules it. */
   choice("Container Type:", [...CWD_BOX.slice(0, 3), `${CWD_BOX[3]}\nPlease specify:`],
     CWD_RING.box, "");
-  row([[1, { v: "Commodity:", s: CW.kn }], [5, { v: CWD_COMMODITY, s: CW.box }]], 28);
+  row([[1, { v: "Commodity:", s: CW.kn }], [5, { v: d.commodity, s: CW.box }]], 28);
   row([[1, { v: "Weight:", s: CW.k }], [1, { v: "Container Tare Weight:", s: CW.wh }],
     [2, { v: "Cargo & Packaging\nWeight:", s: CW.wh }], [2, { v: "Container& Cargo Gross Weight:", s: CW.wh }]], 30);
   row([[1, { v: "", s: CW.kn }], [1, { v: `${d.tare}\n${CWD_UNIT}`, s: CW.wv }],
@@ -245,7 +245,7 @@ export function cwd34Docx(ctx) {
         [{ text: "Cargo Type:" }, ...CWD_CARGO.map((o) => ring(o, CWD_RING.cargo)), { text: "" }],
         [{ text: "Container Type:" }, ...CWD_BOX.slice(0, 3).map((o) => ring(o, CWD_RING.box)),
           { paras: [{ text: CWD_BOX[3] }, { text: "Please specify:", size: 6 }] }, { text: "" }],
-        [{ text: "Commodity:" }, { text: CWD_COMMODITY, span: 5, valign: "center" }],
+        [{ text: "Commodity:" }, { text: d.commodity, span: 5, valign: "center" }],
         [{ text: "Weight:", bold: true }, mid("Container Tare Weight:", { bold: true, size: 10 }),
           mid("Cargo & Packaging\nWeight:", { bold: true, size: 10, span: 2 }),
           mid("Container& Cargo Gross Weight:", { bold: true, size: 10, span: 2 })],

@@ -52,7 +52,9 @@ const DERIVED = [...LEDGER, "item-groups", "items-grouped", "derive", "prices-co
 export const {
   useList: useSuppliers, useCreate: useCreateSupplier,
   useUpdate: useUpdateSupplier, useRemove: useDeleteSupplier,
-} = crudHooks("suppliers", api.suppliers, [...DERIVED, "options"]); // the sequence follows the suppliers
+} = crudHooks("suppliers", api.suppliers, [...DERIVED, "options", "invoice-costing", "invoice-costing-preview"]);
+// The sequence follows the suppliers; the costing and the price list their
+// cartons and commission (V-7.12.0).
 
 export const {
   useList: useBuyers, useCreate: useCreateBuyer,
@@ -302,11 +304,13 @@ export function useOptionMutations() {
     saveGroups: useMutation({ mutationFn: (ranges) => api.options.saveGroups(ranges), onSuccess: resequence, ...loud }),
     // Read by every paper and every line's Bundle / Carton tag.
     savePackRules: useMutation({ mutationFn: (rules) => api.options.savePackRules(rules), onSuccess: invalidate, ...loud }),
-    // The commission board feeds every costing and the price list (V-7.11.0).
-    saveCommission: useMutation({
-      mutationFn: (rows) => api.options.saveCommission(rows),
-      onSuccess: () => ["options", "invoice-costing", "invoice-costing-preview", "prices-costing"]
-        .forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
+    // Setup → Statutory details (V-7.12.0): read by every paper.
+    saveStatutory: useMutation({
+      mutationFn: (values) => api.options.saveStatutory(values),
+      onSuccess: (out) => {
+        qc.setQueryData(["options"], (old) => (old ? { ...old, statutory: out?.values || old.statutory } : old));
+        qc.invalidateQueries({ queryKey: ["options"] });
+      },
       ...loud,
     }),
   };

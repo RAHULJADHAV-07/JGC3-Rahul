@@ -399,6 +399,7 @@ def costing_list(bid: str, db: Session = Depends(get_db)):
     _buyer(db, bid)
     params = get_params(db)
     commission = options.commission_map(db)
+    cartons = options.carton_map(db)
     rank = options.item_rank(db)
     items = sorted(db.query(models.Item).all(), key=lambda it: rank(it))
     by_id = {i.id: i for i in items}
@@ -412,14 +413,15 @@ def costing_list(bid: str, db: Session = Depends(get_db)):
         b = P.buyer_price(it, sup.get(it.id, []), buy.get(it.id, []))
         fob = b or s
         pct = float(commission.get(it.supplier_id, 0.0) or 0.0)
+        boxed = cartons.get(it.supplier_id, True)
         margin = margins.get(it.id)
         bpc, src = calc.boxes_per_container(it)
         est = calc.price_estimate(_pc(s["unit_value"], s["value_mode"]), it, params, pct, margin or 0.0,
-                                  _pc(fob["unit_fob100"], fob["fob_mode"]))
+                                  _pc(fob["unit_fob100"], fob["fob_mode"]), boxed)
         rows.append({
             "item_id": it.id, "supplier_id": it.supplier_id, "gd": it.gd or "", "code": it.code or "",
             "packing": int(it.packing or 0), "boxes_per_container": bpc, "bpc_from": src,
-            "sheets_per_box": calc.sheets_per_box(it), "commission_pct": pct, "margin_pct": margin,
+            "sheets_per_box": calc.sheets_per_box(it), "commission_pct": pct, "cartons": boxed, "margin_pct": margin,
             "unit_value": s["unit_value"], "value_mode": s["value_mode"],
             "unit_fob100": fob["unit_fob100"], "fob_mode": fob["fob_mode"],
             "fob_own": b is not None,

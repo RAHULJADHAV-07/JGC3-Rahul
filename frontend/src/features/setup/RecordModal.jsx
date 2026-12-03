@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Pencil } from "lucide-react";
-import { Modal, Btn, Field, Input, Select } from "../../components/ui/index.jsx";
+import { Modal, Btn, Field, Info, Input, Select } from "../../components/ui/index.jsx";
 import PackagingSelect, { GroupSelect } from "./PackagingSelect.jsx";
 
 /* Generic create/edit form driven by a field schema:
@@ -142,13 +142,11 @@ export default function RecordModal({ title, schema, value, onSave, onClose, sav
       <div className="rec-grid" style={{ "--rec-cols": cols }}>
         {schema.map((s, i) => s.section ? (
           <div key={`sec-${i}`} style={{ gridColumn: "1 / -1", marginTop: i ? 8 : 0 }}>
-            <div className="eyebrow">{s.section}</div>
-            {s.hint && <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>{s.hint}</div>}
+            <div className="eyebrow" style={{ display: "flex", alignItems: "center" }}>{s.section}{s.hint && <Info>{s.hint}</Info>}</div>
           </div>
         ) : (
-          <Field key={s.key} label={s.label} style={s.span ? { gridColumn: `span ${s.span}` } : undefined}>
+          <Field key={s.key} label={s.label} hint={s.hint} style={s.span ? { gridColumn: `span ${s.span}` } : undefined}>
             {control(s)}
-            {s.hint && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3 }}>{s.hint}</div>}
           </Field>
         ))}
       </div>

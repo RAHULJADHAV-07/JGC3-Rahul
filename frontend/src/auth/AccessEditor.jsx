@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { Info } from "../components/ui/index.jsx";
 import { useAuth } from "./AuthProvider.jsx";
 
 /* Ticking access. Presets across the top cover almost every real user; the
@@ -54,14 +55,14 @@ export default function AccessEditor({ access, onChange }) {
                 />
                 <span className="grow">
                   {n.label}
-                  {!n.children && n.hint && <span className="perm-hint">{n.hint}</span>}
+                  {!n.children && n.hint && <Info>{n.hint}</Info>}
                 </span>
                 {n.children && <span className="perm-count">{on}/{ls.length}</span>}
               </label>
               {n.children?.map((c) => (
                 <label key={c.id} className="perm-row sub">
                   <input type="checkbox" checked={set.has(c.id)} onChange={() => toggleLeaf(c.id)} />
-                  <span className="grow">{c.label}<span className="perm-hint">{c.hint}</span></span>
+                  <span className="grow">{c.label}{c.hint && <Info>{c.hint}</Info>}</span>
                 </label>
               ))}
             </div>

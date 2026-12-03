@@ -447,13 +447,14 @@ const twoDp = (v) => String(v).replace(/^(\d*\.\d{2})\d+$/, "$1");
 const PRICE_FORMULAS = [
   ["Price difference %", "( New purchase price − current ) ÷ current × 100 — a move of " + SUSPECT_PCT + " % or more is flagged to check"],
   ["Barcode / pc", "Barcode sheets a box uses × ₹ per sheet ÷ pieces per box"],
-  ["Carton / pc", "₹ per carton ÷ pieces per box"],
+  ["Carton / pc", "₹ per carton ÷ pieces per box — none for a supplier set to no cartons (Setup → Suppliers)"],
   ["Transport / pc", "Transport ₹ per container ÷ ( boxes per container × pieces per box )"],
   ["Other / pc", "Other ₹ per container ÷ ( boxes per container × pieces per box )"],
-  ["Commission / pc", "Purchase price × the supplier's % (Setup → Additional settings → Supplier commission)"],
+  ["Commission / pc", "Purchase price × the supplier's % (Setup → Suppliers → Commission %)"],
   ["Cost / pc", "Purchase + barcode + carton + transport + other + commission"],
   ["Calculated FOB $", "Cost × ( 1 + margin % ) ÷ quoted exchange rate"],
   ["Final FOB $", "Typed, two places — what the invoice takes"],
+  ["Sale diff %", "( New FOB − old FOB ) ÷ old FOB × 100 — the FOB in force against the final FOB typed"],
   ["Actual profit %", "( Final FOB × current exchange rate − cost ) ÷ cost × 100"],
 ];
 
@@ -503,6 +504,8 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
     return {
       uvNew, uv, diff: uvNew != null ? pctChange(r.unit_value, uvNew) : null,
       margin, marginTyped, fobNew, fob, est, calcFob: inBasis(est.fob_calc, r.fob_mode),
+      // The sale moving: the FOB in force against the final FOB (V-7.12.0).
+      saleDiff: fobNew != null ? pctChange(r.unit_fob100, fobNew) : null,
     };
   };
   const change = (r) => {
@@ -564,7 +567,11 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
 
   const basisTag = (mode) => <i className="pc-est">{basisLabel(mode)}</i>;
   const cols = [
-    { key: "code", w: 108, label: "Item code", primary: true, render: (r) => <span title={r.code}><Mono>{r.gd || r.code}</Mono></span> },
+    { key: "code", w: 108, label: "GD / item code", primary: true, render: (r) => (
+      <span className="pl-cell" title={r.code}>
+        <Mono>{r.gd || r.code}</Mono>
+        {r.code && r.code !== r.gd && <span className="pl-old">{r.code}</span>}
+      </span>) },
     { key: "sup", w: 150, label: "Supplier", render: (r) => <span title={sups[r.supplier_id]?.name}>{sups[r.supplier_id]?.name || "—"}</span> },
     { key: "uv", label: "Purchase price ₹", align: "r", render: (r) => {
       const w = work(r);
@@ -610,6 +617,11 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
       <OldNew old={<>now <b>${num(r.unit_fob100, 4)}</b> <i>{r.fob_own ? "this buyer" : "supplier's"}</i></>} width={84}
         placeholder="0.00" disabled={!canEdit} value={draft[r.item_id]?.fob ?? ""}
         changed={change(r)?.unit_fob100 != null} onChange={(v) => set(r.item_id, "fob", twoDp(v))} />) },
+    { key: "salediff", w: 92, label: "Sale diff %", align: "r", render: (r) => {
+      const { saleDiff } = work(r);
+      return saleDiff == null ? <span style={{ color: "var(--faint)" }}>—</span>
+        : <Pill tone={saleDiff >= 0 ? "green" : "amber"}>{pctTxt(saleDiff, 2)}</Pill>;
+    } },
     { key: "actual", w: 96, label: "Actual profit %", align: "r", render: (r) => {
       const a = work(r).est.actual_pct;
       return <Pill tone={toneOf(a)}>{pctTxt(a)}</Pill>;
@@ -626,7 +638,8 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
   const bname = buyer ? (buyer.brand || buyer.name) : "";
   const supName = sup ? supCode(sup) : "All suppliers";
   const exportCols = [
-    { h: "Item code", key: "gd", f: (r) => r.gd || r.code },
+    { h: "GD code", key: "gd", f: (r) => r.gd || r.code },
+    { h: "Item code", key: "icode", f: (r) => r.code || "" },
     { h: "Supplier", key: "supplier", f: (r) => sups[r.supplier_id]?.name || "" },
     { h: "Purchase basis", key: "vm", f: (r) => basisLabel(r.value_mode) },
     { h: "Current purchase ₹", key: "old", t: "inr", v: (r) => r.unit_value },
@@ -642,6 +655,10 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
     { h: "FOB basis", key: "fm", f: (r) => basisLabel(r.fob_mode) },
     { h: "Calculated FOB $", key: "calc", t: "usd4", v: (r) => work(r).calcFob },
     { h: "Final FOB $", key: "fob", t: "usd", v: (r) => work(r).fob },
+    // V-7.12.0: the sale against the FOB in force.
+    { h: "Old FOB $", key: "oldfob", t: "usd4", v: (r) => Number(r.unit_fob100) || 0 },
+    { h: "New FOB $", key: "newfob", t: "usd4", v: (r) => work(r).fob },
+    { h: "Sale diff %", key: "salediff", t: "num", v: (r) => pctChange(r.unit_fob100, work(r).fob) ?? 0 },
     { h: "Actual profit %", key: "act", t: "num1", v: (r) => work(r).est.actual_pct ?? 0 },
   ];
   const title = `Price list — ${bname} · ${supName}`;
@@ -694,8 +711,8 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
         </Note>
       )}
       <Card>
-        <CardHead icon={Calculator} title={`${bname || "Buyer"} · ${shown.length} item${shown.length === 1 ? "" : "s"}`}>
-          <span style={{ fontSize: 11.5, color: "var(--faint)" }}>Per piece, ₹ · FOB in each item&apos;s own basis</span>
+        <CardHead icon={Calculator} title={`${bname || "Buyer"} · ${shown.length} item${shown.length === 1 ? "" : "s"}`}
+          hint="Per piece, ₹ · FOB in each item's own basis.">
           <FormulaHelp title="How is a price costed?" rows={PRICE_FORMULAS} />
           <DownloadMenu name="price list" disabled={!shown.length}
             onExcel={() => downloadGridExcel(file, "Price list", exportCols, shown, opts)}

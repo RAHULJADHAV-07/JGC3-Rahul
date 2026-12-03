@@ -171,7 +171,10 @@ class Api(ApiCase):
         new = self.ok(self.client.post("/api/items", json={"code": "PP1509", "packing": 20, "boxes_per_container": 500}))
         self.assertEqual(new["boxes_per_container"], 500)
 
-    def test_commission_board_starts_with_hansa_at_three(self):
+    def test_commission_is_the_suppliers_own(self):
+        # V-7.12.0: kept on the supplier (Setup → Suppliers → Commission %).
+        self.assertEqual(self.ok(self.client.get("/api/options"))["supplier_commission"], [])
+        self.ok(self.client.put(f"/api/suppliers/{self.sup2['id']}", json={"commission_pct": 3}))
         o = self.ok(self.client.get("/api/options"))
         self.assertEqual(o["supplier_commission"], [{"supplier_id": self.sup2["id"], "pct": 3.0}])
 
@@ -187,6 +190,7 @@ class Api(ApiCase):
         self.assertEqual(self.client.put("/api/options/commission", json={"rows": [{"supplier_id": self.sup["id"], "pct": -1}]}).status_code, 422)
 
     def test_invoice_costing_follows_the_commercial_invoice(self):
+        self.ok(self.client.put(f"/api/suppliers/{self.sup2['id']}", json={"commission_pct": 3}))
         inv = self.record("6011", {1: 5, 5: 3, 2: 2})
         out = self.costing(inv)
         db = SessionLocal()
@@ -250,13 +254,15 @@ class UnifiedPrices(ApiCase):
         return r.json()
 
     def test_list_carries_what_a_piece_is_costed_from(self):
+        self.ok(self.client.put(f"/api/suppliers/{self.sup2['id']}", json={"commission_pct": 3}))
         self.ok(self.client.put(f"/api/items/{self.i[5]}", json={"boxes_per_container": 400}))
         rows = {r["item_id"]: r for r in self.list()["rows"]}
         self.assertEqual(len(rows), 6)
         h, k = rows[self.i[5]], rows[self.i[1]]
         self.assertEqual((h["commission_pct"], k["commission_pct"]), (3.0, 0.0))
         self.assertEqual((h["boxes_per_container"], h["bpc_from"]), (400, "item"))
-        self.assertEqual(k["bpc_from"], "volume")
+        # A Kiran item starts at 500 boxes a container (V-7.12.0).
+        self.assertEqual((k["boxes_per_container"], k["bpc_from"]), (500, "item"))
         self.assertEqual((k["unit_value"], k["unit_fob100"], k["fob_own"]), (100.0, 50.0, False))
         self.assertAlmostEqual(h["estimate"]["commission"], 100.0 * 0.03)
         self.assertAlmostEqual(h["estimate"]["transport"], 15000 / (400 * 10))   # the dashboard's default ₹/FCL

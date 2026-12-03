@@ -310,7 +310,7 @@ class AuditRow(ORMModel):
 
 
 # ---------- Supplier ----------
-def _pct_or_none(v):
+def _pct_or_none(v, what="GST %"):
     """A percentage typed into a form: blank means "not set", anything else
     must be a number from 0 to 100."""
     if v is None or (isinstance(v, str) and not v.strip()):
@@ -318,10 +318,25 @@ def _pct_or_none(v):
     try:
         n = float(v)
     except (TypeError, ValueError):
-        raise ValueError("GST % must be a number, e.g. 12")
-    if n < 0 or n > 100:
-        raise ValueError("GST % must be between 0 and 100")
+        raise ValueError(f"{what} must be a number, e.g. 12")
+    if n != n or n < 0 or n > 100:
+        raise ValueError(f"{what} must be between 0 and 100")
     return n
+
+
+def _yes_no(v):
+    """Setup's Yes / No select, or a real boolean. Nothing given reads as Yes —
+    every supplier was costed with cartons before the choice existed."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return True
+    if isinstance(v, str):
+        low = v.strip().lower()
+        if low in ("yes", "y", "true", "1"):
+            return True
+        if low in ("no", "n", "false", "0"):
+            return False
+        raise ValueError("Cartons must be Yes or No")
+    return bool(v)
 
 
 class SupplierBase(BaseModel):
@@ -337,6 +352,10 @@ class SupplierBase(BaseModel):
     # GST on this supplier's goods, in percent. None = not set (the documents
     # fall back to the HSN rate). Blank in the form arrives as "" — also None.
     gst_pct: Optional[float] = None
+    # V-7.12.0: packed in cartons we pay for (None reads as Yes), and the
+    # buying commission in percent of the purchase value (None = none).
+    cartons: Optional[bool] = True
+    commission_pct: Optional[float] = None
 
     @field_validator("your_reference", mode="before")
     @classmethod
@@ -347,6 +366,16 @@ class SupplierBase(BaseModel):
     @classmethod
     def _gst_blank_is_unset(cls, v):
         return _pct_or_none(v)
+
+    @field_validator("commission_pct", mode="before")
+    @classmethod
+    def _commission_blank_is_unset(cls, v):
+        return _pct_or_none(v, "Commission %")
+
+    @field_validator("cartons", mode="before")
+    @classmethod
+    def _cartons_unset_is_yes(cls, v):
+        return _yes_no(v)
 
 
 class SupplierCreate(SupplierBase):
@@ -365,11 +394,23 @@ class SupplierUpdate(BaseModel):
     state: Optional[str] = None
     weights: Optional[str] = None
     your_reference: Optional[str] = None
+    cartons: Optional[bool] = None
+    commission_pct: Optional[float] = None
 
     @field_validator("gst_pct", mode="before")
     @classmethod
     def _gst_blank_is_unset(cls, v):
         return _pct_or_none(v)
+
+    @field_validator("commission_pct", mode="before")
+    @classmethod
+    def _commission_blank_is_unset(cls, v):
+        return _pct_or_none(v, "Commission %")
+
+    @field_validator("cartons", mode="before")
+    @classmethod
+    def _cartons_yes_no(cls, v):
+        return _yes_no(v)
 
 
 class Supplier(SupplierBase, ORMModel):

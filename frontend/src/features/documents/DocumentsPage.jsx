@@ -30,7 +30,7 @@ import { dmy, dmyNum } from "../../lib/format.js";
 import { INV_STATUS_TONE } from "../../lib/constants.js";
 import ShipmentWizard from "../shipments/ShipmentWizard.jsx";
 import { portsFor } from "../../lib/ports.js";
-import { docInMode, listFor, modeLabel, shipComplete, shipMode } from "../../lib/modes.js";
+import { docInMode, listFor, modeLabel, shipComplete, shipMode, splitVessel, withVessel } from "../../lib/modes.js";
 import { useTransportLoader } from "../../lib/loaderMode.js";
 
 /* Documents — the export papers, generated live.
@@ -64,7 +64,7 @@ function PreShipPanel({ inv, onWizard }) {
   const buyer = (useBuyers().data || []).find((b) => b.id === inv.buyer_id);
   /* Terms and the discharge port come off the lists in Setup → Additional
      settings, as they do on the shipment details. */
-  const [f, setF] = useState({ ...(inv.ship || {}) });
+  const [f, setF] = useState(() => ({ ...(inv.ship || {}), ...splitVessel(inv.ship) }));
   /* Offered for the shipment's own mode, as on the shipment details. */
   const mode = shipMode(f);
   const LISTED = {
@@ -76,22 +76,25 @@ function PreShipPanel({ inv, onWizard }) {
      the 3-step wizard, or a correction carried over from Setup, must show here —
      or the next Save writes the old values back over them. */
   const saved = JSON.stringify(inv.ship || {});
-  useEffect(() => { setF(JSON.parse(saved)); }, [inv.id, saved]);
+  useEffect(() => { const x = JSON.parse(saved); setF({ ...x, ...splitVessel(x) }); }, [inv.id, saved]);
 
   /* By air the waybill, the airline and the skids take the bill of lading's,
      the vessel's and the container's places; the flights are kept in the
-     3-step shipment, where each leg has its own date. */
+     3-step shipment, where each leg has its own date.
+
+     No weights, packages or mark here (V-7.12.0): the nett and gross weights
+     are worked out from the packing list and the packages counted, so every
+     paper states the same figures, and the mark is given on record packing. */
   const F = mode === "air" ? [
     ["awbNo", "AWB No.", "text"], ["awbDate", "AWB Date", "date"], ["airline", "Airline", "text"],
     ["pol", "Port of loading", "text"], ["pod", "Ship to port (discharge)", "text"], ["terms", "Terms of delivery", "text"],
-    ["marks", "Shipping mark", "text"], ["pkgs", "No & kinds of pkgs", "text"], ["skids", "No. of skids", "number"],
-    ["netWt", "Nett wt (kg)", "number"], ["grossWt", "Gross wt (kg)", "number"], ["skidWt", "Skid wt (kg)", "number"],
+    ["skids", "No. of skids", "number"], ["skidWt", "Skid wt (kg)", "number"],
     ["freight", "Approx freight (US$)", "number"], ["exRate", "Exchange rate ₹/$", "number"],
   ] : [
-    ["blNo", "BL No.", "text"], ["blDate", "BL Date", "date"], ["vessel", "Vessel / voyage", "text"],
-    ["container", "Container No.", "text"], ["seal", "Seal No.", "text"], ["pod", "Ship to port (discharge)", "text"],
-    ["marks", "Shipping mark", "text"], ["pkgs", "No & kinds of pkgs", "text"], ["terms", "Terms of delivery", "text"],
-    ["netWt", "Nett wt (kg)", "number"], ["grossWt", "Gross wt (kg)", "number"], ["exRate", "Exchange rate ₹/$", "number"],
+    ["container", "Container No.", "text"], ["seal", "Seal No.", "text"],
+    ["blNo", "BL No.", "text"], ["blDate", "BL Date", "date"], ["tareWt", "Tare wt (kg)", "number"],
+    ["shipName", "Ship name", "text"], ["voyage", "Voyage No.", "text"], ["pod", "Ship to port (discharge)", "text"],
+    ["terms", "Terms of delivery", "text"], ["exRate", "Exchange rate ₹/$", "number"],
   ];
 
   return (
@@ -100,8 +103,10 @@ function PreShipPanel({ inv, onWizard }) {
         <div className="row" style={{ gap: 10 }}>
           <span className="stat-i" style={{ width: 30, height: 30 }}><Ship size={15} /></span>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 650, color: "var(--ink)" }}>Shipment details · {inv.invoice_no} · {modeLabel(mode)}</div>
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>Editable here — changes reflect in the invoice and every document below.</div>
+            <div style={{ fontSize: 13, fontWeight: 650, color: "var(--ink)", display: "flex", alignItems: "center" }}>
+              Shipment details · {inv.invoice_no} · {modeLabel(mode)}
+              <Info>Editable here — changes reflect in the invoice and every document below.</Info>
+            </div>
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -130,7 +135,7 @@ function PreShipPanel({ inv, onWizard }) {
       </div>
       <div className="ship-save">
         <Btn size={mobile ? "lg" : "sm"} icon={Check} disabled={update.isPending}
-          onClick={() => update.mutate({ id: inv.id, body: { ship: f } }, {
+          onClick={() => update.mutate({ id: inv.id, body: { ship: withVessel(f) } }, {
             onSuccess: () => toast(`Shipment details saved for ${inv.invoice_no}`),
           })}>
           Save shipment details
@@ -168,6 +173,8 @@ export default function DocumentsPage({ group }) {
   const itemGroups = optionsQ.data?.item_groups;
   // Setup → Additional settings → Packaging by length (V-7.10.2).
   const packRule = optionsQ.data?.packaging_rules;
+  // Setup → Statutory details (V-7.12.0): the exporter's numbers on every paper.
+  const statutory = optionsQ.data?.statutory;
   /* A paper built before everything it reads has arrived would print with
      blanks where the items, the buyer or the sequence belong — so the page
      waits for all of it, and says which way it failed if one did not come. */
@@ -280,18 +287,18 @@ export default function DocumentsPage({ group }) {
     () => (inv ? {
       ...docCtx({
         invoice: inv, items, buyers, suppliers, poLines, transports, invoices,
-        supplierId: sup, sequence, groups: itemGroups, hidden, colRules, packRule,
+        supplierId: sup, sequence, groups: itemGroups, hidden, colRules, packRule, statutory,
       }),
       costing: costingOn ? costing : null,
     } : null),
-    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, sequence, itemGroups, hidden, colRules, packRule, costingOn, costing],
+    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, sequence, itemGroups, hidden, colRules, packRule, statutory, costingOn, costing],
   );
   const orderCtx = useMemo(
     () => (po ? poCtx({
       po: po.po, items, buyers, suppliers, poLines, transports,
-      supplierId: sup, sequence, groups: itemGroups, hidden, colRules, supplierRefs, packRule,
+      supplierId: sup, sequence, groups: itemGroups, hidden, colRules, supplierRefs, packRule, statutory,
     }) : null),
-    [po, items, buyers, suppliers, poLines, transports, sup, sequence, itemGroups, hidden, colRules, supplierRefs, packRule],
+    [po, items, buyers, suppliers, poLines, transports, sup, sequence, itemGroups, hidden, colRules, supplierRefs, packRule, statutory],
   );
   const ctx = poMode ? orderCtx : invCtx;
 

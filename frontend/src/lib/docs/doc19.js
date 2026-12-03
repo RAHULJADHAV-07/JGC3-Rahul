@@ -1,4 +1,4 @@
-import { PL_ONE_BODY, airOf, fitsOnePage, L, PL_FORMS, bundled, PL_P2_TOP, PL_TOP, PL_WEIGHTS, PL_WT, addrLines, ciMarks, ddmm, esc, familyOf, fitSheet, formGrid, formLogo, lineRuns, numOrText, packingBands, packingDescribe, packingLayout, plOrderBox, plP2Body, proformaRefOf, rangeRefs, sum, wbFixed } from "./common.js";
+import { grossAdjF, PL_ONE_BODY, airOf, fitsOnePage, L, PL_FORMS, bundled, PL_P2_TOP, PL_TOP, PL_WEIGHTS, PL_WT, addrLines, ciMarks, ddmm, esc, familyOf, fitSheet, formGrid, formLogo, lineRuns, numOrText, packingBands, packingDescribe, packingLayout, plOrderBox, plP2Body, proformaRefOf, rangeRefs, sum, wbFixed } from "./common.js";
 
 /* The marks over two lines, with the NOS the papers add to the mark typed on
    the shipment (V-7.10.3). By sea "GDW NOS :" / "2001 - 2421 / 2421", as the
@@ -23,6 +23,8 @@ export function plLayout(ctx, bands, form) {
 }
 import { LOGO_SRC, SIGN_SRC, STAMP_SRC, imgTag, signImage, stampImage } from "../logo.js";
 import { colLetter } from "../xlsx.js";
+
+const adjF = grossAdjF;
 
 export function packingListSheets(ctx, form) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
@@ -220,7 +222,9 @@ export function packingListSheets(ctx, form) {
       [1, { f: `IF(E${at}=0,${r.boxes},ROUNDUP(G${at}/E${at},0))`, s: G.ctr }],
       [1, { v: r.pieces, t: "n", s: G.ctr }],
       [1, { f: `F${at}*${Number(r.it.netPerBox) || 0}`, s: G.wt }],
-      [1, { f: `F${at}*${Number(r.it.grossPerBox) || 0}`, s: G.wt }],
+      // A line that took a share of the rounding to 100 kg keeps it on top of
+      // the boxes × weight (lib/weights.js, V-7.12.0).
+      [1, { f: `F${at}*${Number(r.it.grossPerBox) || 0}${adjF(r.grossAdj)}`, s: G.wt }],
     );
     row(cells);
   }
@@ -516,7 +520,7 @@ export function packingListHtml(ctx, form) {
       `<td class="c" data-t="int" data-v="${r.packing}">${r.packing}</td>`,
       `<td class="c" data-t="int" data-v="${r.boxes}">${r.boxes}</td>`,
       `<td class="c" data-t="int" data-v="${r.pieces}">${r.pieces}</td>`,
-      nm(r.netTotal, 3, "c"), nm(r.grossTotal, 3, "c"),
+      nm(r.netTotal, 3, "c"), nm(r.grossTotal, 3, r.grossAdj ? "c wtadj" : "c"),
     );
     return `<tr class="ln">${cells.join("")}</tr>`;
   };

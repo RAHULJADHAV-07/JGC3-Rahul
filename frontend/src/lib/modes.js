@@ -65,6 +65,31 @@ export function shipStepDone(ship, skip) {
   return !!(s.blNo && s.blDate && s.vessel);
 }
 
+/* The ship as the papers print it — "CAPE SYROS 092E" — from the ship's name
+   and its voyage, typed apart since V-7.12.0. A shipment saved before then has
+   only the one box (`vessel`), which is read back into the two: the last word
+   is the voyage when it carries a digit. */
+export const vesselText = (ship) => [ship?.shipName, ship?.voyage]
+  .map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+
+export function splitVessel(ship) {
+  const s = ship || {};
+  if (s.shipName != null || s.voyage != null) return { shipName: s.shipName || "", voyage: s.voyage || "" };
+  const words = String(s.vessel || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1 && /\d/.test(words[words.length - 1])) {
+    return { shipName: words.slice(0, -1).join(" "), voyage: words[words.length - 1] };
+  }
+  return { shipName: words.join(" "), voyage: "" };
+}
+
+/* What a shipment block is saved as: the two boxes, and the one line every
+   paper and the status rules read (`vessel`). */
+export const withVessel = (ship) => {
+  const s = { ...(ship || {}) };
+  if (s.shipName != null || s.voyage != null) s.vessel = vesselText(s);
+  return s;
+};
+
 /* "Shipment details complete" — what the documents screen and the invoice
    modal check before saying the post-shipment fields will print. */
 export function shipComplete(ship) {
@@ -81,8 +106,8 @@ export const carriageRef = (ship) => (shipMode(ship) === "air"
 
 /* What step 2 and step 3 are called for each mode. */
 export const STEP_LABELS = {
-  water: { s2: "Container details", s3: "BL / shipping" },
-  land: { s2: "Container details", s3: "BL / shipping" },
+  water: { s2: "Container & BL", s3: "Ship & voyage" },
+  land: { s2: "Container & BL", s3: "Ship & voyage" },
   air: { s2: "Cargo & airports", s3: "AWB / flight" },
 };
 
@@ -114,7 +139,7 @@ export const MODE_CHECKLIST = {
     generated: ["11", "10", "12", "13", "14", "15", "16A", "17", "18", "19", "21", "23", "26A", "30", "31", "33"],
     external: [
       ["Air waybill (AWB)", "Issued by the airline / forwarder against the AWB instructions."],
-      ["Shipping bill", "Filed by the CHA at the air cargo complex — its number and date go on step 3."],
+      ["Shipping bill", "Filed by the CHA at the air cargo complex — its number and date go on step 2."],
       ["Freight certificate", "The forwarder's statement of the air freight — sent to the buyer with the originals."],
       ["Certificate of origin", "From the chamber / DGFT portal — listed on the letter to the buyer."],
     ],
@@ -123,7 +148,7 @@ export const MODE_CHECKLIST = {
     generated: ["11", "10", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "26", "27", "29", "30", "31", "33", "34"],
     external: [
       ["Bill of lading", "Issued by the shipping line against the shipping instructions."],
-      ["Shipping bill", "Filed by the CHA — its number and date go on step 3."],
+      ["Shipping bill", "Filed by the CHA — its number and date go on step 2."],
     ],
   },
 };

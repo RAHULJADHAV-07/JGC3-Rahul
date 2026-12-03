@@ -609,7 +609,8 @@ const { docSheets } = await import("../src/lib/download.js");
 
 test("PO Reports no longer holds the Buyers Order", () => {
   const { DOC_GROUPS, DOC_META, PO_DOCS, hasBuilder, isPoDoc } = docsLib;
-  assert.deepEqual(PO_DOCS, ["2", "3", "4", "5", "6"]);
+  // Boxes & volume of the order opens the set (V-7.12.0).
+  assert.deepEqual(PO_DOCS, ["12P", "2", "3", "4", "5", "6"]);
   assert.ok(!DOC_GROUPS.some((g) => g.docs.includes("1")));
   assert.ok(!DOC_META["1"] && !hasBuilder("1") && !isPoDoc("1"));
   DOC_GROUPS.flatMap((g) => g.docs).forEach((no) => { assert.ok(DOC_META[no], no); assert.ok(hasBuilder(no), no); });
@@ -1012,4 +1013,106 @@ test("letter to CHA → Through: Setup's transporter for the supplier until the 
 
 test("CWD preview is an A4 sheet's width, not as wide as its longest note", () => {
   assert.match(PREVIEW_CSS_712, /\.docprev \.cwd\{[^}]*width:760px/);
+});
+
+/* ---------------------------------------------------------------- V-7.12.0 */
+import { roundGross, invoiceWeights } from "../src/lib/weights.js";
+import { splitVessel, vesselText, withVessel } from "../src/lib/modes.js";
+import { exporterOf } from "../src/lib/exporter.js";
+import { pieceCost as pieceCost712 } from "../src/lib/priceCosting.js";
+
+test("gross weight: to the nearest 100 kg over the five heaviest lines", () => {
+  const g = [1200, 950.5, 800, 1500, 600, 400, 1117.5];          // 6568 as packed
+  const r = roundGross(g);
+  assert.equal(r.raw, 6568);
+  assert.equal(r.gross, 6600);
+  const after = g.map((x, i) => x + r.adj[i]);
+  assert.ok(Math.abs(after.reduce((n, x) => n + x, 0) - 6600) < 1e-9);
+  assert.equal(r.lines.length, 5);
+  assert.deepEqual([...r.lines].sort(), [0, 1, 2, 3, 6]);          // 600 and 400 untouched
+  assert.equal(r.adj[4], 0);
+  assert.equal(r.adj[5], 0);
+  assert.ok(r.adj[3] > r.adj[2]);                                    // heavier lines take more
+  // Down as well as up, and nothing to do on a round figure or an empty one.
+  const down = roundGross([3000, 1540]);
+  assert.equal(down.gross, 4500);
+  assert.ok(Math.abs(down.adj[0] + down.adj[1] + 40) < 1e-9);
+  assert.equal(roundGross([3000, 1500]).diff, 0);
+  assert.equal(roundGross([]).gross, 0);
+  // Too light to take the cut: left as packed.
+  assert.equal(roundGross([20, 10]).diff, 0);
+});
+
+test("gross weight: by air it stays as packed", () => {
+  const items = [{ id: "a", net_per_box: 10, gross_per_box: 11.3 }];
+  const inv = { lines: [{ item_id: "a", boxes: 10 }] };
+  assert.equal(invoiceWeights(inv, items, { mode: "water" }).gross, 100);
+  assert.equal(invoiceWeights(inv, items, { mode: "air" }).gross, 113);
+  assert.equal(invoiceWeights(inv, items, { mode: "air" }).net, 100);
+});
+
+test("ship name and voyage: two boxes, one line on the papers", () => {
+  assert.deepEqual(splitVessel({ vessel: "CAPE SYROS 092E" }), { shipName: "CAPE SYROS", voyage: "092E" });
+  assert.deepEqual(splitVessel({ vessel: "MAERSK" }), { shipName: "MAERSK", voyage: "" });
+  assert.deepEqual(splitVessel({ vessel: "X 1", shipName: "Y", voyage: "" }), { shipName: "Y", voyage: "" });
+  assert.equal(vesselText({ shipName: " CAPE SYROS ", voyage: "092E" }), "CAPE SYROS 092E");
+  assert.equal(withVessel({ shipName: "MSC ANNA", voyage: "" }).vessel, "MSC ANNA");
+  assert.equal(withVessel({ vessel: "OLD" }).vessel, "OLD");                // untouched without the boxes
+});
+
+test("statutory details reach the exporter, empty keeps the old numbers", () => {
+  const e = exporterOf({ pan: "ABCDE1234F", iec: "", lut_no: "AD27X", lut_date: "2026-04-01", msme_no: "UDYAM-1" });
+  assert.equal(e.pan, "ABCDE1234F");
+  assert.equal(e.iec, "AVIPS4808H");
+  assert.equal(e.gstin, "27AVIPS4808H1Z8");
+  assert.equal(e.lut, "AD27X");
+  assert.equal(e.lutDate, "01.04.2026");
+  assert.equal(e.msme, "UDYAM-1");
+  assert.equal(exporterOf(undefined).pan, "AVIPS4808H");
+});
+
+test("price list: a supplier with no cartons carries no carton cost", () => {
+  const row = { packing: 10, boxes_per_container: 0, sheets_per_box: 0, commission_pct: 0 };
+  const params = { carton_price: 50 };
+  assert.equal(pieceCost712(1, row, params).carton, 5);
+  assert.equal(pieceCost712(1, { ...row, cartons: false }, params).carton, 0);
+});
+
+/* ---------------------------------------------------------------- V-7.12.1 */
+import { legsFor, projectOwed, walkOldest, withLegsBack } from "../src/lib/poProject.js";
+
+const OPEN_7121 = [
+  { po: "2035525", date: "2026-01-05", open: 15 },
+  { po: "2036048", date: "2026-02-01", remaining: 10 },
+  { po: "2036048", date: "2026-02-01", remaining: 6 },   // a second line of one order
+  { po: "2036486", date: "2026-03-01", open: 30 },
+];
+
+test("edit invoice: typed boxes clear the oldest orders first, one tag per order", () => {
+  assert.deepEqual(walkOldest(OPEN_7121, 0), { legs: [], spare: 0 });
+  const w = walkOldest(OPEN_7121, 20);
+  assert.deepEqual(w.legs.map((l) => [l.po, l.boxes, l.closes]), [["2035525", 15, true], ["2036048", 5, false]]);
+  assert.equal(w.spare, 0);
+  const all = walkOldest(OPEN_7121, 70);
+  assert.deepEqual(all.legs.map((l) => [l.po, l.boxes]), [["2035525", 15], ["2036048", 16], ["2036486", 30]]);
+  assert.equal(all.spare, 9);                                          // beyond what is on order
+});
+
+test("edit invoice: still pending counts down as the boxes are typed", () => {
+  assert.deepEqual(projectOwed(OPEN_7121, []), { boxes: 61, pos: ["2035525", "2036048", "2036486"] });
+  assert.deepEqual(projectOwed(OPEN_7121, walkOldest(OPEN_7121, 20).legs), { boxes: 41, pos: ["2036048", "2036486"] });
+  assert.deepEqual(projectOwed(OPEN_7121, walkOldest(OPEN_7121, 99).legs), { boxes: 0, pos: [] });
+});
+
+test("edit invoice: the ledger's answer is used only for the figure on screen", () => {
+  const srv = { legs: [{ po: "2036048", boxes: 20 }], spare: 0 };    // a back-dated invoice
+  assert.equal(legsFor(srv, OPEN_7121, 20), srv);
+  assert.deepEqual(legsFor(srv, OPEN_7121, 25).legs.map((l) => l.po), ["2035525", "2036048"]);
+  assert.deepEqual(legsFor(srv, OPEN_7121, ""), { legs: [], spare: 0 });
+});
+
+test("edit invoice: a line's own boxes are handed back to the orders they cleared", () => {
+  const back = withLegsBack([{ po: "2036486", date: "2026-03-01", remaining: 30 }],
+    [{ po: "2035525", date: "2026-01-05", boxes: 15 }, { po: "2036486", date: "2026-03-01", boxes: 4 }]);
+  assert.deepEqual(back.map((o) => [o.po, o.open]), [["2035525", 15], ["2036486", 34]]);
 });

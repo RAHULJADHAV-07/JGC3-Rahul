@@ -1,4 +1,4 @@
-import { numCell, L, bandOpener, P7, bcDescription, esc, fitSheet, hsnText, hsnValue, poBannerList, poStack, sum, wbFixed } from "./common.js";
+import { grossAdjF, numCell, L, bandOpener, P7, bcDescription, esc, fitSheet, hsnText, hsnValue, poBannerList, poStack, sum, wbFixed } from "./common.js";
 
 export function supplierPackingSheet(ctx, rows) {
   const H = (v) => ({ v, s: P7.head });
@@ -57,7 +57,7 @@ export function supplierPackingSheet(ctx, rows) {
       { v: Number(it.volume) || 0, t: "n", s: P7.num2 },
       { f: `$N${line}*$O${line}`, s: P7.num2 },
       { f: `$N${line}*${Number(it.netPerBox) || 0}`, s: P7.num3 },
-      { f: `$N${line}*${Number(it.grossPerBox) || 0}`, s: P7.num3 },
+      { f: `$N${line}*${Number(it.grossPerBox) || 0}${grossAdjF(r.grossAdj)}`, s: P7.num3 },
     ]);
     if (!first) first = line;
     last = line;
@@ -119,7 +119,7 @@ export const B_7 = (ctx) => {
       <td class="r" data-t="num" data-v="${Number(it.volume) || 0}">${wbFixed(it.volume, 2)}</td>
       <td class="r" data-t="num" data-f="{box}*{volbox}">${wbFixed(r.volTotal, 2)}</td>
       <td class="r" data-t="num3" data-f="{box}*${Number(it.netPerBox) || 0}">${wbFixed(r.netTotal, 3)}</td>
-      <td class="r" data-t="num3" data-f="{box}*${Number(it.grossPerBox) || 0}">${wbFixed(r.grossTotal, 3)}</td>
+      <td class="r${r.grossAdj ? " wtadj" : ""}" data-t="num3" data-f="{box}*${Number(it.grossPerBox) || 0}${grossAdjF(r.grossAdj)}">${wbFixed(r.grossTotal, 3)}</td>
     </tr>`;
   }).join("");
 

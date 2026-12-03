@@ -4,12 +4,13 @@ import {
   Modal, Btn, Field, Input, NumberInput, Pill, Mono, Note, Empty, XScroll, Spinner, ErrorState, Select,
 } from "../../components/ui/index.jsx";
 import ItemPicker from "../../components/ItemPicker.jsx";
-import { useItems, useSuppliers, useInvoiceMutations, useOptions, useOpenOrders } from "../../api/hooks.js";
+import { useItems, useSuppliers, useInvoiceMutations, useOptions, useOpenOrders, useBalance, useAllocationPreview } from "../../api/hooks.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { useAuth } from "../../auth/AuthProvider.jsx";
 import { bySequence } from "../../lib/sequence.js";
 import { previewSerials, rangeText } from "../../lib/serials.js";
-import { fillOldest, forget as forgetPicks, fromLines, pickForAll, placement, toPins, togglePick, typeCell } from "../../lib/poAlloc.js";
+import { fillOldest, forget as forgetPicks, fromLines, leftAfter, pickForAll, placement, toPins, togglePick, typeCell } from "../../lib/poAlloc.js";
+import { legsFor, projectOwed, walkOldest, withLegsBack } from "../../lib/poProject.js";
 import { useDebounced } from "../../lib/useDebounced.js";
 import { PoForAll, PoPicker } from "./PoPicker.jsx";
 import { useTransportLoader } from "../../lib/loaderMode.js";
@@ -32,7 +33,13 @@ import { legsFromPlaced } from "../../lib/packaging.js";
    added here is priced from the orders its boxes clear, exactly as recording
    the packing would have priced it. A line whose boxes move to other orders
    under Custom PO takes those orders' prices. Deleting the invoice outright is left to
-   an admin (the API refuses anyone else). */
+   an admin (the API refuses anyone else).
+
+   Every line shows, as record packing does, what its item still owes —
+   "N still pending · PO …", counting down as the boxes are typed — and under
+   the boxes the orders they clear, oldest first (V-7.12.1). The item picker
+   does the same for an item being added. The shipping mark and the proforma,
+   given on record packing, are corrected here. */
 export default function InvoiceEditModal({ inv, onClose }) {
   useTransportLoader(shipMode(inv.ship));
   const itemsQ = useItems();
@@ -44,6 +51,9 @@ export default function InvoiceEditModal({ inv, onClose }) {
 
   const [invoiceNo, setInvoiceNo] = useState(inv.invoice_no);
   const [date, setDate] = useState(inv.date);
+  const [marks, setMarks] = useState(inv.ship?.marks || "");
+  const [proformaNo, setProformaNo] = useState(inv.ship?.proformaNo || "");
+  const [proformaDate, setProformaDate] = useState(inv.ship?.proformaDate || "");
   const [serialStart, setSerialStart] = useState(String(inv.serial_start || ""));
   const [lines, setLines] = useState((inv.lines || []).map((l, i) => ({
     key: l.id || `l${i}`, item_id: l.item_id, supplier_id: l.supplier_id,
@@ -95,11 +105,53 @@ export default function InvoiceEditModal({ inv, onClose }) {
   const poRows = useMemo(() => lines
     .map((l) => ({ item_id: l.item_id, boxes: Number(l.boxes) || 0, gd: byId[l.item_id]?.gd, description: byId[l.item_id]?.description }))
     .filter((r) => r.boxes > 0), [lines, byId]);
-  const poIds = useDebounced(useMemo(() => poRows.map((r) => r.item_id).sort(), [poRows]), 350);
-  const openQ = useOpenOrders(custom ? poIds : [], inv.id);
+  /* The orders still holding every item on the invoice, with this invoice's
+     own boxes handed back — what Custom PO offers, and what the "still
+     pending" tags below count down from. */
+  const lineIds = useDebounced(useMemo(() => [...new Set(lines.map((l) => l.item_id))].sort(), [lines]), 350);
+  const openQ = useOpenOrders(lineIds, inv.id);
   const open = custom ? openQ.data : undefined;
   const place = useMemo(() => placement(poRows, open, choice.picks, choice.manual), [poRows, open, choice]);
 
+  /* What each item owes and which orders its boxes clear — live as the boxes
+     are typed, exactly as record packing shows it (V-7.12.1). An item off this
+     invoice counts down from the balance register; one on it from the open
+     orders with this invoice left out (or, until those arrive, the register
+     with this invoice's own legs handed back). */
+  const balance = useBalance().data;
+  const owedBy = useMemo(() => Object.fromEntries((balance?.item || [])
+    .map((r) => [r.item_id, r.pending_detail || []])), [balance]);
+  const baseOf = (id) => (Array.isArray(openQ.data?.[id])
+    ? openQ.data[id]
+    : inv.po_legs?.[id] ? withLegsBack(owedBy[id], inv.po_legs[id]) : owedBy[id] || []);
+  const was = useMemo(() => Object.fromEntries((inv.lines || []).map((l) => [l.item_id, Number(l.boxes) || 0])), [inv.lines]);
+  /* A line as it was saved keeps the orders the ledger gave it; a line added
+     or retyped is asked of the ledger at this invoice's date, this invoice
+     left out — the walk down the open orders stands in until it answers. */
+  const unchanged = (l) => !l.fresh && Math.floor(Number(l.boxes) || 0) === was[l.item_id];
+  const askLines = useDebounced(useMemo(() => lines.filter((l) => Number(l.boxes) > 0 && !unchanged(l))
+    .map((l) => ({ item_id: l.item_id, boxes: Math.floor(Number(l.boxes)) }))
+    .sort((a, b) => a.item_id.localeCompare(b.item_id)), [lines, was]), 350);
+  const preview = useAllocationPreview(!custom && askLines.length ? { date, lines: askLines, exclude_invoice_id: inv.id } : null).data || {};
+  const fifoOf = (l) => (unchanged(l)
+    ? { legs: inv.po_legs?.[l.item_id] || [], spare: 0 }
+    : legsFor(preview[l.item_id], baseOf(l.item_id), l.boxes));
+  /* "N still pending · PO …" for a line: Custom PO counts what the chosen
+     orders leave; FIFO what the boxes' own orders leave. */
+  const owedAfter = (l) => {
+    const base = baseOf(l.item_id);
+    if (custom) {
+      const left = Array.isArray(open?.[l.item_id]) ? leftAfter(open[l.item_id], place.byItem[l.item_id]) : base;
+      return projectOwed(left.map((o) => ({ ...o, open: o.left ?? o.open })), []);
+    }
+    return projectOwed(base, fifoOf(l).legs);
+  };
+  /* The item picker counts down the same way for an item being added. */
+  const pendingOf = (id, typed) => {
+    const base = baseOf(id);
+    const fifo = walkOldest(base, typed);
+    return { ...projectOwed(base, fifo.legs), ...fifo };
+  };
   /* Renumbering puts the lines in today's item sequence first — the order the
      papers list them in — exactly as the save does (V-7.10.2). An invoice
      raised under an older sequence would otherwise renumber in its old order
@@ -125,6 +177,8 @@ export default function InvoiceEditModal({ inv, onClose }) {
       body: {
         invoice_no: invoiceNo, date, serial_start: Number(serialStart) || 0,
         allocation,
+        // The mark and the proforma, given on record packing (V-7.12.0).
+        ship: { ...(inv.ship || {}), marks: marks.trim(), proformaNo: proformaNo.trim(), proformaDate },
         lines: shown.map((l) => ({
           item_id: l.item_id, supplier_id: l.supplier_id, boxes: Number(l.boxes) || 0,
           packaging: l.packaging || null,
@@ -172,6 +226,11 @@ export default function InvoiceEditModal({ inv, onClose }) {
               <option value="custom">Custom PO</option>
             </Select>
           </Field>
+          <Field label="Shipping mark" hint="Just the mark — the papers add NOS and the carton numbers.">
+            <Input value={marks} onChange={(e) => setMarks(e.target.value)} placeholder="e.g. GDW" />
+          </Field>
+          <Field label="Proforma number"><Input value={proformaNo} onChange={(e) => setProformaNo(e.target.value)} placeholder="e.g. JG/PI/26-27/014" /></Field>
+          <Field label="Proforma date"><Input type="date" value={proformaDate} onChange={(e) => setProformaDate(e.target.value)} aria-label="Proforma date" /></Field>
         </div>
         <Btn variant={adding ? "ghost" : "teal"} icon={adding ? X : Plus} onClick={() => setAdding((a) => !a)}>
           {adding ? "Close" : "Add an item"}
@@ -180,7 +239,7 @@ export default function InvoiceEditModal({ inv, onClose }) {
 
       {adding && (
         <ItemPicker unit="boxes" where="on this invoice"
-          chosen={lines.map((l) => l.item_id)} onAdd={add} />
+          chosen={lines.map((l) => l.item_id)} onAdd={add} pendingOf={balance ? pendingOf : undefined} />
       )}
 
       <Note tone="teal" icon={Hash}>
@@ -225,6 +284,8 @@ export default function InvoiceEditModal({ inv, onClose }) {
             {shown.map((l) => {
               const it = byId[l.item_id] || {};
               const placed = custom && Number(l.boxes) > 0 ? place.byItem[l.item_id] : null;
+              const fifo = custom ? { legs: [], spare: 0 } : fifoOf(l);
+              const pend = owedAfter(l);
               return (
                 <Fragment key={l.key}>
                 <tr>
@@ -237,12 +298,36 @@ export default function InvoiceEditModal({ inv, onClose }) {
                         legs={placed ? legsFromPlaced(placed, open?.[l.item_id]) : (l.fresh ? null : inv.po_legs?.[l.item_id])}
                         onChange={(v) => setPack(l.key, v)} />
                     </div>
+                    {/* What the item still owes once these boxes are in,
+                        counting down as they are typed — as record packing
+                        shows it (V-7.12.1). */}
+                    {balance && (
+                      <div style={{ marginTop: 4 }}>
+                        {pend.boxes
+                          ? <Pill tone="amber">{pend.boxes} still pending{pend.pos.length ? ` · PO ${pend.pos.join(", ")}` : ""}</Pill>
+                          : <Pill tone="green"><Check size={11} /> clear</Pill>}
+                      </div>
+                    )}
                   </td>
                   <td><Pill>{supCode(l.supplier_id)}</Pill></td>
                   <td className="r">
-                    <NumberInput className="input-sm num-in" style={{ width: 90 }}
-                      aria-label={`Boxes for ${it.gd || "this line"}`}
-                      value={l.boxes} onChange={(v) => setBoxes(l.key, v)} />
+                    {/* The boxes, and under them the orders they clear, oldest
+                        first — live as they are typed. */}
+                    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                      <NumberInput className="input-sm num-in" style={{ width: 90 }}
+                        aria-label={`Boxes for ${it.gd || "this line"}`}
+                        value={l.boxes} onChange={(v) => setBoxes(l.key, v)} />
+                      {fifo.legs.length > 0 && (
+                        <span className="fifo-tag">
+                          <Pill tone="green">Cleared : {fifo.legs.map((x) => `PO ${x.po}(${x.boxes})`).join(", ")}</Pill>
+                        </span>
+                      )}
+                      {fifo.spare > 0 && (
+                        <span className="fifo-tag">
+                          <Pill tone="amber">{fifo.spare} box{fifo.spare === 1 ? "" : "es"} beyond what is on order</Pill>
+                        </span>
+                      )}
+                    </span>
                   </td>
                   <td style={clashing.has(l.key) ? { color: "var(--amber-ink)", fontWeight: 700 } : undefined}>
                     <Mono>{rangeText(serials.ranges[l.key], l.boxes)}</Mono>
