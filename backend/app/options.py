@@ -9,10 +9,9 @@ and a migration apiece.
 
 A few more keys sit here for the same reason: the item master's column layout
 (which columns Setup → Items shows, and therefore which item fields the
-reports and downloads carry), the item sequence every list is sorted in, and
-the item groups that split a range into blocks of its own. Those two follow
-the suppliers: one added under Setup → Suppliers joins the sequence as a range
-of its own, and one removed drops out of both.
+reports and downloads carry), and Groups & order (V-7.12.3) — the Groups list
+itself plus, for each group, its sub-groups, its suppliers' order and how it
+sorts: the one order every list, report and paper reads items in.
 
 A list nobody has saved yet is not empty: it is offered pre-filled from the
 values the shipments already use, so the first dropdown anybody opens carries
@@ -34,17 +33,22 @@ LISTS: dict[str, tuple[str, list[str]]] = {
     "terms_payment": ("Terms of payment", ["D.P.SIGHT DRAFT"]),
     "ports_loading": ("Port of loading", ["NHAVA SHEVA-MUMBAI (INDIA)"]),
     "ports_ship_to": ("Ship to port", []),
-    # The Group an item belongs to (Setup → Items → Group): 15 MM (1/2"),
-    # PP Moulded, GRN Range, HYDRO TUBES … (V-7.10.2). Offered as a dropdown
-    # on the item form; a renamed group follows onto every item in it.
-    "groups": ("Groups", []),
+    # The Group an item belongs to (Setup → Items → Group, V-7.12.2): PP
+    # Extruded Pipes – BST, M/F, Hydro Tubes (PFH), PP Moulded Fittings, Nylon
+    # Moulded Fittings, Printed Paper Labels, Corrugated Boxes, Self Adhesive
+    # Tapes — editable, added to and taken off under Setup → Additional
+    # settings → Groups & order, in the order they print (V-7.12.3); the row
+    # keeps each group's layout beside the names (see get_layout). Offered as a
+    # dropdown on the item form; a renamed group follows onto every item in it.
+    # It took the place of the old list of size bands ("groups", V-7.10.2),
+    # which the items still carry as their Size band.
+    "product_groups": ("Groups", list(calc.PRODUCT_GROUPS)),
 }
 
 BANKS_KEY = "banks"
 COLUMNS_KEY = "item_columns"
 DOC_COLUMNS_KEY = "doc_columns"
-SEQUENCE_KEY = "item_sequence"
-GROUPS_KEY = "item_groups"
+GROUPS_KEY = "product_groups"
 PACK_RULE_KEY = "packaging_rule"
 
 MAX_ENTRIES = 200
@@ -80,16 +84,11 @@ def _save(db: Session, key: str, value) -> None:
 
 
 def _suppliers(db: Session) -> list:
-    """The suppliers, read once per request: the sequence, the groups and the
-    sort key all need them."""
+    """The suppliers, read once per request: Groups & order and the sort key
+    both need them."""
     if "option_suppliers" not in db.info:
         db.info["option_suppliers"] = db.query(models.Supplier).all()
     return db.info["option_suppliers"]
-
-
-def _ranges(db: Session) -> list[str]:
-    """Every range there is: the known ones, then each supplier's own."""
-    return list(calc.DEFAULT_SEQUENCE) + calc.supplier_ranges(_suppliers(db))
 
 
 def _sources(db: Session) -> tuple:
@@ -132,17 +131,10 @@ def _in_use(db: Session, key: str) -> list[str]:
             found += list(b.ports or [])
     if key == "packaging_types":
         found += [i[0] for i in db.query(models.Item.packaging_type).distinct().all() if i[0]]
-    if key == "groups":
-        found += sorted({i[0] for i in db.query(models.Item.group).distinct().all() if i[0] and str(i[0]).strip()},
-                        key=group_sort_key)
+    if key == "product_groups":
+        found += sorted({i[0] for i in db.query(models.Item.product_group).distinct().all() if i[0] and str(i[0]).strip()},
+                        key=lambda v: str(v).lower())
     return found
-
-
-def group_sort_key(name: str):
-    """Size bands by their millimetres (15 MM before 100 MM), then the rest
-    alphabetically — how the client's own pivot lists them."""
-    m = re.match(r"\s*(\d+(?:\.\d+)?)\s*MM\b", str(name or ""), re.I)
-    return (0, float(m.group(1)), str(name).lower()) if m else (1, 0.0, str(name or "").lower())
 
 
 def get_list(db: Session, key: str) -> list[str]:
@@ -222,11 +214,11 @@ def _carry(db: Session, key: str, before: list[str], kept: list[str], renames: d
                 ship_to = ports[0]
             if ports != list(b.ports or []) or ship_to != (b.ship_to or ""):
                 b.ports, b.ship_to = ports, ship_to
-    if key == "groups" and renamed:
-        for it in db.query(models.Item).filter(models.Item.group.isnot(None)).all():
-            new = renamed.get(str(it.group).strip().lower())
+    if key == "product_groups" and renamed:
+        for it in db.query(models.Item).filter(models.Item.product_group.isnot(None)).all():
+            new = renamed.get(str(it.product_group).strip().lower())
             if new:
-                it.group = new
+                it.product_group = new
     if key == "packaging_types" and renamed:
         for it in db.query(models.Item).filter(models.Item.packaging_type.isnot(None)).all():
             new = renamed.get(str(it.packaging_type).lower())
@@ -268,6 +260,10 @@ def save_list(db: Session, key: str, values, renames: dict | None = None, modes:
             moved = {str(b): had[a] for a, b in (renames or {}).items() if a in had and b}
             modes = {**had, **moved}
         value["modes"] = clean_modes(modes, kept)
+    if key == GROUPS_KEY:
+        # The Groups list carries each group's layout (Groups & order): a
+        # renamed group keeps its own, a removed one drops it.
+        value["layout"] = _carried_layout(db, kept, renames or {})
     _carry(db, key, before, kept, renames or {})
     _save(db, key, value)
     return kept
@@ -345,95 +341,84 @@ def save_doc_columns(db: Session, rules: list[dict]) -> dict:
     return value
 
 
-# ---------- the item sequence ----------
+# ---------- Groups & order (V-7.12.3) ----------
+#
+# One board for what used to be three: the Groups list, the supplier sequence
+# and the item groups each range was split into. The order of the list is the
+# order the groups print in; beside it, per group, its sub-groups, the order of
+# its suppliers and how it sorts (calc.item_rank). Kept in the Groups list's
+# own settings row, so a group renamed from anywhere — the board, or the "+"
+# on the item form — keeps its layout.
 
-def _kept_ranges(db: Session, values) -> list[str]:
-    """`values` cut down to ranges that exist, in their own spelling — a
-    removed supplier's range drops out."""
-    known = {k.lower(): k for k in _ranges(db)}
-    return [known[v.lower()] for v in clean_list(values) if v.lower() in known]
-
-
-def get_sequence(db: Session) -> list[str]:
-    row = _row(db, SEQUENCE_KEY)
-    saved = _kept_ranges(db, (row.value or {}).get("values", [])) if row else []
-    # Every range keeps a place even if a saved order predates it: a known
-    # range, or a supplier added since, joins at the end.
-    have = {s.lower() for s in saved}
-    return saved + [k for k in _ranges(db) if k.lower() not in have]
-
-
-def save_sequence(db: Session, values) -> list[str]:
-    _save(db, SEQUENCE_KEY, {"values": _kept_ranges(db, values)})
-    return get_sequence(db)
-
-
-# ---------- the item groups inside each range ----------
-
-MAX_GROUPS = 20
-MAX_CATS = 60
-
-
-def get_groups(db: Session) -> dict:
-    """{range: [group …]} — what calc.item_block reads. Nothing saved yet means
-    the default: Oswin's PMF pipes in a block of their own."""
+def _saved_layout(db: Session) -> dict | None:
     row = _row(db, GROUPS_KEY)
-    if row is None:
-        return {k: [dict(g) for g in v] for k, v in calc.DEFAULT_GROUPS.items()}
-    live = {k.lower() for k in _ranges(db)}
-    return {k: v for k, v in ((row.value or {}).get("ranges") or {}).items() if str(k).lower() in live}
+    layout = (row.value or {}).get("layout") if row is not None else None
+    return layout if isinstance(layout, dict) else None
 
 
-def clean_groups(value, ranges=None) -> dict:
-    """Ranges the sequence knows, categories as capital letters, a category in
-    one group of its range only, and exactly one "rest" block per range."""
-    known = {k.lower(): k for k in (ranges or calc.DEFAULT_SEQUENCE)}
-    out: dict = {}
-    for rng, groups in (value or {}).items():
-        name = known.get(str(rng or "").strip().lower())
-        if not name or not isinstance(groups, list):
-            continue
-        seen_cats, kept, has_rest = set(), [], False
-        for g in groups[:MAX_GROUPS]:
-            if not isinstance(g, dict):
-                continue
-            rest = bool(g.get("rest"))
-            if rest and has_rest:
-                continue
-            cats = []
-            if not rest:
-                for c in g.get("cats") or []:
-                    c = re.sub(r"[^A-Za-z]", "", str(c or "")).upper()[:12]
-                    if c and c not in seen_cats:
-                        seen_cats.add(c)
-                        cats.append(c)
-                if not cats:
-                    continue                  # an empty group has nothing to print
-            has_rest = has_rest or rest
-            gid = re.sub(r"[^A-Za-z0-9_-]", "", str(g.get("id") or ""))[:24] or f"g{len(kept)}"
-            kept.append({
-                "id": "rest" if rest else gid,
-                "name": re.sub(r"\s+", " ", str(g.get("name") or "")).strip()[:60],
-                "rest": rest,
-                "cats": cats[:MAX_CATS],
-                "sort": "natural" if rest or g.get("sort") == "natural" else "listed",
-            })
-        if not has_rest:
-            kept.insert(0, {"id": "rest", "name": "", "rest": True, "cats": [], "sort": "natural"})
-        # A range with nothing but its rest block is the plain range again.
-        if len(kept) > 1 or kept[0]["name"]:
-            out[name] = kept
+def _carried_layout(db: Session, kept: list[str], renames: dict) -> dict:
+    """The saved layout cut to the groups on `kept`, renamed ones under their
+    new name. A group that never had one saved keeps taking the default."""
+    saved = _saved_layout(db) or {}
+    back = {str(b).strip().lower(): a for a, b in (renames or {}).items() if a and b}
+    out = {}
+    for name in kept:
+        cfg = calc._lookup(saved, back.get(name.lower(), name)) or calc._lookup(saved, name)
+        if cfg is not None:
+            out[name] = cfg
     return out
 
 
-def save_groups(db: Session, value) -> dict:
-    _save(db, GROUPS_KEY, {"ranges": clean_groups(value, _ranges(db))})
-    return get_groups(db)
+def get_layout(db: Session) -> list[dict]:
+    """[{name, sort, suppliers: [ids], parts: [...]}] in print order — what
+    calc.item_rank reads, and what the browser sorts the papers with."""
+    return calc.resolve_layout(get_list(db, GROUPS_KEY), _saved_layout(db), _suppliers(db))
+
+
+def save_layout(db: Session, groups: list[dict], moves: dict | None = None) -> list[dict]:
+    """The whole board, as it should stand. Each group: {name, was (its name
+    before, when renamed), sort, suppliers: [ids], parts: [...]}. `moves` is
+    {removed group: group its items go to}; a removed group not in it stays on
+    its items, listed last, until they are changed."""
+    names, seen = [], set()
+    for g in groups:
+        name = re.sub(r"\s+", " ", str(g.get("name") or "")).strip()[:MAX_TEXT]
+        if not name:
+            raise HTTPException(400, "Every group needs a name")
+        if name.lower() in seen:
+            raise HTTPException(400, f"Two groups are both called “{name}” — rename one")
+        seen.add(name.lower())
+        names.append(name)
+    if len(names) > MAX_ENTRIES:
+        raise HTTPException(400, f"At most {MAX_ENTRIES} groups")
+    known = {s.id for s in _suppliers(db)}
+    renames = {}
+    layout = {}
+    for name, g in zip(names, groups):
+        was = re.sub(r"\s+", " ", str(g.get("was") or "")).strip()
+        if was and was != name:
+            renames[was] = name
+        sort = g.get("sort") if g.get("sort") in calc.SORTS else calc.SORT_CODE
+        sups = []
+        for sid in g.get("suppliers") or []:
+            if sid in known and sid not in sups:
+                sups.append(sid)
+        layout[name] = {"sort": sort, "suppliers": sups, "parts": calc.clean_parts(g.get("parts"))}
+    lower = {n.lower(): n for n in names}
+    for a, b in (moves or {}).items():
+        a = re.sub(r"\s+", " ", str(a or "")).strip()
+        target = lower.get(re.sub(r"\s+", " ", str(b or "")).strip().lower())
+        if a and target and a.lower() not in lower:
+            renames[a] = target
+    before = get_list(db, GROUPS_KEY)
+    _carry(db, GROUPS_KEY, before, names, renames)
+    _save(db, GROUPS_KEY, {"values": names, "layout": layout})
+    return get_layout(db)
 
 
 def item_rank(db: Session):
     """The sort key every list of items is put in order with."""
-    return calc.rank_by(_suppliers(db), get_sequence(db), get_groups(db))
+    return calc.rank_by(_suppliers(db), get_layout(db))
 
 
 # ---------- packaging by length (V-7.10.2) ----------
@@ -525,7 +510,7 @@ def canon(db: Session, key: str, value):
 
 
 def remember(db: Session, key: str, value) -> None:
-    """A group or packaging type an item was saved with, joined onto its list
+    """A Group or packaging type an item was saved with, joined onto its list
     when the list has been saved and does not have it yet — so an item added
     from the master workbook, or through the API, still shows up under Setup
     → Additional settings, and in every dropdown that reads the list. A list

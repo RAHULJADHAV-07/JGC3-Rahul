@@ -25,7 +25,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from . import calc, models, options
+from . import calc, models
 
 SEED_PATH = Path(__file__).resolve().parent / "data" / "masters_seed.json"
 
@@ -140,17 +140,18 @@ def import_masters(db: Session, seed: dict | None = None,
                 bpc = calc.standard_boxes(sup.code) or calc.standard_boxes(sup.name)
                 if bpc:
                     fields["boxes_per_container"] = bpc
+            # Its supplier's Group (V-7.12.2).
+            sup_text = f"{sup.code or ''} {sup.name or ''}" if sup is not None else ""
+            pg = calc.default_product_group(sup_text, fields.get("group"), fields.get("code") or fields.get("gd"),
+                                            fields.get("sticker_rule"))
+            if pg:
+                fields["product_group"] = pg
             db.add(models.Item(supplier_id=sup_id, **fields))
             stats["items"]["created"] += 1
         elif overwrite_existing and _apply(obj, row, ITEM_FIELDS):
             stats["items"]["updated"] += 1
         else:
             stats["items"]["unchanged"] += 1
-
-    # Groups the workbook brings that Setup → Additional settings → Groups
-    # does not list yet join it (V-7.10.2).
-    for row in seed.get("items", []):
-        options.remember(db, "groups", row.get("group"))
 
     db.commit()
     return stats

@@ -101,7 +101,7 @@ export default function ReportsPage() {
   ], hidden);
 
   const exportTitle = `Balance order — PO wise (buyer)${sup ? ` · ${supCode(sup)}` : ""}`;
-  const exportOpts = { title: exportTitle, subtitle: `${sup ? supCode(sup) : "All suppliers · in supplier sequence"} · as on ${todayISO()}` };
+  const exportOpts = { title: exportTitle, subtitle: `${sup ? supCode(sup) : "All suppliers · in Groups & order"} · as on ${todayISO()}` };
 
   const segOptions = [
     ...(canBalance ? [["item", "By item", Layers]] : []),

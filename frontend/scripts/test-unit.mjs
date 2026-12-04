@@ -603,6 +603,67 @@ test("codes are compared letter by letter, as the server does", () => {
   assert.deepEqual(sortBySequence(items).map((x) => x.gd), ["A-2", "A1", "B1", "b1"]);
 });
 
+/* ---- Groups & order (V-7.12.3) --------------------------------------------- */
+const SEQ = await import("../src/lib/sequence.js");
+const PGS = await import("../src/lib/productGroups.js");
+
+test("Groups & order: the standard board is the server's", async () => {
+  const fs = await import("node:fs");
+  const py = fs.readFileSync(new URL("../../backend/app/calc.py", import.meta.url), "utf8");
+  const block = py.slice(py.indexOf("DEFAULT_LAYOUT = {"), py.indexOf("MAX_PARTS = 12"));
+  Object.values(SEQ.DEFAULT_LAYOUT).forEach((g) => {
+    assert.ok(block.includes(`"sort": SORT_${g.sort.toUpperCase()}, "suppliers": ${JSON.stringify(g.suppliers).replace(/,/g, ", ")}`), JSON.stringify(g.suppliers));
+    g.parts.forEach((p) => {
+      assert.ok(block.includes(`"name": ${JSON.stringify(p.name)}`), p.name);
+      if (!p.rest) assert.ok(block.includes(`"words": ${JSON.stringify(p.words).replace(/,/g, ", ")}`), p.words.join());
+    });
+  });
+});
+
+test("Groups & order: the client's master reads pipes BST → M/F, tubes, PP Kiran → Hansa → VP, nylon Hansa → VP", async () => {
+  const items = (await seedItems()).map((x) => ({ ...x, product_group: "" }));
+  const sups = [{ id: "Oswin", code: "Oswin", name: "Oswin Plastic" }, { id: "hansa", code: "hansa", name: "HANSA PLASTIC" },
+    { id: "Kiran", code: "Kiran", name: "Kiran Plastics" }, { id: "VPPlastics", code: "VPPlastics", name: "VP Plastics" }];
+  const sorted = SEQ.sortBySequence(shuffle(items), { suppliers: sups });
+  const supOf = Object.fromEntries(sups.map((x) => [x.id, x]));
+  const kind = sorted.map((x) => SEQ.itemGroup(x, supOf[x.supplier_id]));
+  const runs = (list) => list.filter((g, i) => i === 0 || list[i - 1] !== g);
+  assert.deepEqual(runs(kind), [PGS.PG_PIPES, PGS.PG_HYDRO, PGS.PG_PP, PGS.PG_NYLON]);
+  const pipes = sorted.filter((_, i) => kind[i] === PGS.PG_PIPES);
+  const mf = pipes.map((x) => x.gd.startsWith("PMF"));
+  assert.deepEqual(mf, [...mf].sort());
+  assert.deepEqual(runs(sorted.filter((_, i) => kind[i] === PGS.PG_PP).map((x) => x.supplier_id)), ["Kiran", "hansa", "VPPlastics"]);
+  assert.deepEqual(runs(sorted.filter((_, i) => kind[i] === PGS.PG_NYLON).map((x) => x.supplier_id)), ["hansa", "VPPlastics"]);
+  const kiran = sorted.filter((x, i) => kind[i] === PGS.PG_PP && x.supplier_id === "Kiran").map((x) => x.gd);
+  assert.deepEqual(kiran, [...kiran].sort());
+  // Headings: the group, and its sub-group where it has more than one.
+  const heads = SEQ.blockHeads(sorted, SEQ.blockOf({ suppliers: sups })).filter(Boolean);
+  assert.deepEqual(heads, [`${PGS.PG_PIPES} · BST`, `${PGS.PG_PIPES} · M/F`, PGS.PG_HYDRO, PGS.PG_PP, PGS.PG_NYLON]);
+});
+
+test("Groups & order: labels, then boxes (Hansa before Pushpam), then tapes", () => {
+  const sups = [{ id: "h", code: "hansa", name: "HANSA" }, { id: "p", code: "PH", name: "Pushpam Industries" }, { id: "z", code: "ZZ", name: "Tapes Co" }];
+  const it = (code, description, supplier_id) => ({ code, gd: code, description, supplier_id, product_group: PGS.PG_PACKING });
+  const got = SEQ.sortBySequence([it("T1", "SELF ADHESIVE TAPE", "z"), it("GD3", "CORRUGATED BOX", "p"), it("GD1", "CORRUGATED BOX", "h"),
+    it("L1", "Printed paper label", "h")], { suppliers: sups }).map((x) => x.code);
+  assert.deepEqual(got, ["L1", "GD1", "GD3", "T1"]);
+});
+
+test("Groups & order: a saved board wins — groups, suppliers and sort as set", () => {
+  const sups = [{ id: "k", code: "Kiran", name: "Kiran" }, { id: "h", code: "Hansa", name: "Hansa" }];
+  const items = [{ code: "B2", gd: "B2", supplier_id: "k", product_group: "Mine" }, { code: "A1", gd: "A1", supplier_id: "h", product_group: "Mine" },
+    { code: "C1", gd: "C1", supplier_id: "k", product_group: "Other" }, { code: "X1", gd: "X1", supplier_id: "k", product_group: "Gone" }];
+  const layout = SEQ.resolveLayout(["Other", "Mine"], { Mine: { sort: "code", suppliers: ["k", "h"] } }, sups);
+  assert.deepEqual(SEQ.sortBySequence(items, { suppliers: sups, layout }).map((x) => x.code), ["C1", "B2", "A1", "X1"]);
+  assert.equal(SEQ.itemBlock(items[3], sups[0], layout).label, "Gone");
+});
+
+test("Groups & order: sub-groups are cleaned as the server cleans them", () => {
+  assert.deepEqual(SEQ.cleanParts([{ name: " M/F ", words: [" pmf ", "PMF", ""] }, { name: "Empty", words: [" "] }]),
+    [{ id: "p0", name: "M/F", rest: false, words: ["PMF"] }, { id: "rest", name: "", rest: true, words: [] }]);
+  assert.deepEqual(SEQ.resolveSuppliers(["vp", "nobody", "x1"], [{ id: "x1", code: "Kiran" }, { id: "x2", code: "VPPlastics", name: "VP Plastics" }]), ["x2", "x1"]);
+});
+
 /* ---- the documents carry names, not numbers -------------------------------- */
 const docsLib = await import("../src/lib/docs.js");
 const { docSheets } = await import("../src/lib/download.js");
@@ -1115,4 +1176,69 @@ test("edit invoice: a line's own boxes are handed back to the orders they cleare
   const back = withLegsBack([{ po: "2036486", date: "2026-03-01", remaining: 30 }],
     [{ po: "2035525", date: "2026-01-05", boxes: 15 }, { po: "2036486", date: "2026-03-01", boxes: 4 }]);
   assert.deepEqual(back.map((o) => [o.po, o.open]), [["2035525", 15], ["2036486", 34]]);
+});
+
+/* ---------------------------------------------------------------- V-7.12.2 */
+import { PRODUCT_GROUPS, defaultProductGroup, groupFamily, supplierGroup } from "../src/lib/productGroups.js";
+import { familyOf } from "../src/lib/docs/common.js";
+import { isBoxItem } from "../src/lib/packaging.js";
+import { packedIn, packedSplit, PACKED_IN, supplierPackingSheet } from "../src/lib/docs/doc7.js";
+
+const [PG_PIPES, PG_HYDRO, PG_PP, PG_NYLON, PG_PACKING] = PRODUCT_GROUPS;
+
+test("groups: the five the list starts with, as the backend has them", async () => {
+  const fs = await import("node:fs");
+  const calc = fs.readFileSync(new URL("../../backend/app/calc.py", import.meta.url), "utf8");
+  PRODUCT_GROUPS.forEach((g) => assert.ok(calc.includes(`"${g}"`), g));
+  assert.equal(PRODUCT_GROUPS.length, 5);
+});
+
+test("groups: an item starts in its supplier's", () => {
+  const oswin = { code: "Oswin", name: "Oswin Plastic Pvt Ltd" };
+  assert.equal(defaultProductGroup(oswin, { group: '25 MM (1")', code: "PP2508", sticker_rule: "oswin" }), PG_PIPES);
+  assert.equal(defaultProductGroup(oswin, { group: "PP PIPES M/F THREADED", code: "PMF2006" }), PG_PIPES);
+  assert.equal(defaultProductGroup(oswin, { group: "HYDRO TUBES", code: "PFH-1305" }), PG_HYDRO);
+  assert.equal(defaultProductGroup({ code: "Kiran", name: "Kiran Plastics" }, { group: "PP Moulded" }), PG_PP);
+  assert.equal(defaultProductGroup({ code: "VPPlastics", name: "VP Plastics" }, { group: "GRN Range", sticker_rule: "grn" }), PG_NYLON);
+  assert.equal(defaultProductGroup({ code: "hansa", name: "HANSA" }, {}), PG_PP);
+  assert.equal(defaultProductGroup("", { code: "GD100" }), PG_PACKING);
+  assert.equal(defaultProductGroup({ code: "New", name: "Someone" }, {}), "");
+  // A supplier nobody knows: what most of its items are in.
+  const sup = { id: "s9", code: "New", name: "Someone" };
+  assert.equal(supplierGroup(sup, [{ supplier_id: "s9", product_group: "Brass" }, { supplier_id: "s9", product_group: "Brass" },
+    { supplier_id: "s9", product_group: PG_PP }, { supplier_id: "x", product_group: PG_NYLON }], {}), "Brass");
+});
+
+test("groups: the papers print an item in its Group's table", () => {
+  assert.deepEqual(PRODUCT_GROUPS.map(groupFamily), ["pipe", "pipe", "ppm", "grn", "box"]);
+  assert.equal(groupFamily("Brass Valves"), null);
+  const it = (productGroup, extra = {}) => ({ code: "X1", gd: "X1", productGroup, ...extra });
+  assert.equal(familyOf(it(PG_PIPES, { group: '25 MM (1")' })), "mxm");
+  assert.equal(familyOf(it(PG_PIPES, { group: "PP PIPES M/F THREADED" })), "mxf");
+  assert.equal(familyOf(it(PG_PIPES, { description: "PMF 2006 P/RISER M X F" })), "mxf");   // no size band
+  assert.equal(familyOf(it(PG_HYDRO, { group: "HYDRO TUBES" })), "mxm");
+  assert.equal(familyOf(it(PG_PP, { stickerRule: "grn", group: "GRN Range" })), "ppm");    // moved: follows the Group
+  assert.equal(familyOf(it(PG_NYLON, { group: "PP Moulded" })), "grn");
+  assert.equal(familyOf(it(PG_PACKING)), "box");
+  // No Group, or one that names none of them: the size band decides, as before.
+  assert.equal(familyOf(it("", { group: "GRN Range", stickerRule: "grn" })), "grn");
+  assert.equal(familyOf(it("Brass Valves", { group: "PP Moulded" })), "ppm");
+  assert.equal(isBoxItem({ code: "X1", product_group: PG_PACKING }), true);
+  assert.equal(isBoxItem({ code: "GD100", product_group: PG_PP }), false);
+  assert.equal(isBoxItem({ code: "GD100" }), true);
+});
+
+test("supplier packing: each line says BUNDLE or CARTON, and the boxes are split under the total", () => {
+  const row = (pack, boxes, packing = 10) => ({ it: { code: `C${boxes}`, gd: `C${boxes}`, pack, packSet: true, packing }, boxes, pieces: boxes * packing,
+    packing, pos: ["PO1"], range: "1-2", volTotal: 0, netTotal: 0, grossTotal: 0 });
+  const rows = [row("carton", 4), row("bundle", 3, 5), row("carton", 2)];
+  assert.deepEqual(rows.map((r) => packedIn(r.it)), [PACKED_IN.carton, PACKED_IN.bundle, PACKED_IN.carton]);
+  assert.deepEqual(packedSplit(rows), { cartons: { pieces: 60, boxes: 6 }, bundles: { pieces: 15, boxes: 3 } });
+  const sheet = supplierPackingSheet({ inv: { ship: {} }, po: "PO1", buyer: {}, buyerMaster: [] }, rows);
+  const cells = sheet.rows.map((r) => (r || []).map((c) => (c && typeof c === "object" ? c.v ?? c.f : c)));
+  assert.equal(cells[1][18], "PACKED IN");
+  assert.deepEqual(cells.slice(3, 6).map((r) => r[18]), ["CARTON", "BUNDLE", "CARTON"]);
+  const tail = cells.slice(-2);
+  assert.deepEqual(tail.map((r) => r[10]), ["CARTONS", "BUNDLES"]);
+  assert.match(String(sheet.rows.at(-1)[13].f), /^SUMIF\(\$S4:\$S6,"BUNDLE",N4:N6\)$/);
 });

@@ -128,7 +128,7 @@ def balance_register(db: Session = Depends(get_db)):
             "pending": pending_by_item.get(e["item_id"], 0),
         })
 
-    # In the item sequence (Setup → Additional settings), within each order /
+    # In the item order (Setup → Additional settings → Groups & order), within each order /
     # supplier — the order every list in the app is read in.
     rank = options.item_rank(db)
     po_rows.sort(key=lambda r: (r["po"], rank(items[r["item_id"]])))

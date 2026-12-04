@@ -1,37 +1,34 @@
-/* The item sequence — the order items are listed in, everywhere.
+/* The order items are listed in, everywhere — Setup → Additional settings →
+   Groups & order (V-7.12.3).
 
-   Oswin's pipes first, smallest bore up (15 MM, 20 MM, 25 MM …), then VP's PP
-   fittings, Hansa's PP, Hansa's nylon (GRN) and VP's nylon. VP and Hansa make
-   both kinds, so it is the range that decides an item's place, not the
-   supplier. A range the list does not name follows them.
+   One board holds it all:
+     1. the Groups, top to bottom — the order they print in;
+     2. inside a group, its sub-groups in turn (Oswin's BST pipes, then the M/F
+        ones; the labels, then the boxes, then the tapes). An item goes in the
+        first sub-group one of whose words its code, GD code, size band or
+        description holds — anything else in the group's "everything else";
+     3. then its suppliers, in the order set for that group (Kiran, Hansa, VP);
+        a supplier not placed yet follows them, by name;
+     4. then by size and length (pipes and tubes: bore, size band, length, a
+        plain pipe ahead of its PH twin) or A → Z by code (the fittings).
 
-   A supplier none of those ranges belong to (one added under Setup →
-   Suppliers since) is a range of its own, "sup:<supplier id>" — keyed by id
-   so renaming the supplier or changing its code keeps its place and groups.
+   An item with no Group yet is listed under its supplier's
+   (defaultProductGroup). The API sends the board resolved — `group_layout`,
+   suppliers as ids — and this sorts what the browser lays out itself (the
+   documents). Mirrors calc.item_rank on the server, which numbers the cartons
+   in the same order. Keep the two in step.
 
-   Inside a range, Setup → Item groups may split the goods into blocks that
-   each print as a table of their own (Oswin's PMF pipes, by default).
+   The ranges below (Oswin, VP-PP, Hansa-GRN …) no longer decide the order;
+   they still say which of a supplier's own books a line belongs on. */
 
-   This mirrors calc.range_key / calc.item_rank on the server — the API sorts
-   its own lists with that, and this sorts what the browser lays out itself
-   (the documents). Keep the two in step. */
+import { PRODUCT_GROUPS, PG_PIPES, PG_HYDRO, PG_PP, PG_NYLON, PG_PACKING, defaultProductGroup } from "./productGroups.js";
 
-export const DEFAULT_SEQUENCE = ["Oswin", "VP-PP", "Hansa-PP", "Hansa-GRN", "VP-GRN", "Kiran"];
+export const RANGES = ["Oswin", "VP-PP", "Hansa-PP", "Hansa-GRN", "VP-GRN", "Kiran"];
 
-const KNOWN = Object.fromEntries(DEFAULT_SEQUENCE.map((k) => [k.toLowerCase(), k]));
+const KNOWN = Object.fromEntries(RANGES.map((k) => [k.toLowerCase(), k]));
 
 export const SUPPLIER_RANGE = "sup:";
 export const isSupplierRange = (k) => String(k || "").startsWith(SUPPLIER_RANGE);
-
-/* What each range is called on screen. */
-export const RANGE_LABEL = {
-  Oswin: "Oswin (by bore — 15 MM, 20 MM …)",
-  "VP-PP": "VP Plastics — PP",
-  "Hansa-PP": "Hansa — PP",
-  "Hansa-GRN": "Hansa — GRN (Nylon)",
-  "VP-GRN": "VP Plastics — GRN (Nylon)",
-  Kiran: "Kiran",
-};
 
 const INCH_TO_MM = { 0.5: 15, 0.75: 20, 1: 25, 1.25: 32, 1.5: 40, 2: 50, 2.5: 65, 3: 80, 4: 100 };
 
@@ -58,43 +55,6 @@ export function rangeKey(it, supplier = "") {
   const known = codeRange(typeof supplier === "string" ? supplier : supplier?.code, grn);
   if (known) return known;
   return typeof supplier === "object" && supplier?.id ? SUPPLIER_RANGE + supplier.id : "";
-}
-
-/* The ranges of their own the suppliers no known range covers, by name.
-   Mirrors calc.supplier_ranges. */
-export function supplierRanges(suppliers = []) {
-  return (suppliers || [])
-    .filter((x) => x?.id && !codeRange(x.code))
-    .map((x) => [String(x.name || x.code || "").toLowerCase(), x.id])
-    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
-    .map(([, id]) => SUPPLIER_RANGE + id);
-}
-
-/* The sequence as it stands: the saved order, less ranges whose supplier is
-   gone, then any range it does not name yet — a known one, or a supplier
-   added since. What options.get_sequence returns, worked out again here so
-   a supplier added a moment ago shows before the settings are read again. */
-export function fullSequence(saved = [], suppliers = []) {
-  const all = [...DEFAULT_SEQUENCE, ...supplierRanges(suppliers)];
-  const live = Object.fromEntries(all.map((k) => [k.toLowerCase(), k]));
-  const kept = [...new Set((saved || []).map((k) => live[String(k).toLowerCase()]).filter(Boolean))];
-  const have = new Set(kept.map((k) => k.toLowerCase()));
-  return [...kept, ...all.filter((k) => !have.has(k.toLowerCase()))];
-}
-
-const supplierOfRange = (range, suppliers = []) =>
-  isSupplierRange(range) ? (suppliers || []).find((x) => x?.id === range.slice(SUPPLIER_RANGE.length)) : null;
-
-/* What a range is called on screen, and the short name its block headings
-   start with — a supplier's own range by the supplier's name. */
-export function rangeLabel(range, suppliers = []) {
-  const sup = supplierOfRange(range, suppliers);
-  return RANGE_LABEL[range] || (sup ? sup.name || sup.code : isSupplierRange(range) ? "Removed supplier" : range);
-}
-
-export function rangeShort(range, suppliers = []) {
-  const sup = supplierOfRange(range, suppliers);
-  return RANGE_SHORT[range] || (sup ? sup.name || sup.code : range) || "Other";
 }
 
 /* The bore in millimetres: "15", '1/2"', '1-1/4"', or the "15 MM (1/2")" the
@@ -138,73 +98,171 @@ export function pipeLength(it) {
   return [inches * 25, stem, ph];
 }
 
-/* ---- Item groups inside a range ----
-   A range can be split into blocks that print as tables of their own — Oswin's
-   M/F threaded pipes (PMF…) below the rest of Oswin, for one. An item's
-   category is the letters its GD code starts with (PE, PEL, PFH, PMF, PP …);
-   Setup → Additional settings → Item groups puts categories into named groups
-   and orders them. What no group names stays in the range's "rest" block, in
-   the range's own order (Oswin by bore). Mirrors calc.item_block on the server.
+/* ---- Groups & order ---- */
+export const SORT_SIZE = "size";   // size, then length
+export const SORT_CODE = "code";   // A → Z by code
+export const REST_PART = "rest";
 
-   { range: [ { id, name, rest?, cats: [..], sort: "listed" | "natural" } ] } */
-export const REST_GROUP = { id: "rest", name: "", rest: true, cats: [], sort: "natural" };
-
-export const DEFAULT_GROUPS = {
-  Oswin: [REST_GROUP, { id: "pmf", name: "PMF", cats: ["PMF"], sort: "listed" }],
+/* Suppliers are named here by a word their code or name starts with — the
+   saved board keeps their ids. Mirrors calc.DEFAULT_LAYOUT. */
+export const DEFAULT_LAYOUT = {
+  [PG_PIPES]: { sort: SORT_SIZE, suppliers: ["oswin"], parts: [
+    { id: REST_PART, name: "BST", rest: true, words: [] },
+    { id: "mf", name: "M/F", words: ["PMF", "M X F", "M/F"] },
+  ] },
+  [PG_HYDRO]: { sort: SORT_SIZE, suppliers: ["oswin"], parts: [] },
+  [PG_PP]: { sort: SORT_CODE, suppliers: ["kiran", "hansa", "vp"], parts: [] },
+  [PG_NYLON]: { sort: SORT_CODE, suppliers: ["hansa", "vp"], parts: [] },
+  [PG_PACKING]: { sort: SORT_CODE, suppliers: ["hansa", "pushpam"], parts: [
+    { id: "labels", name: "Printed Paper Labels", words: ["LABEL", "PAPER"] },
+    { id: "boxes", name: "Corrugated Boxes", words: ["CORRUGATED", "CARTON", "BOX"] },
+    { id: "tapes", name: "Self Adhesive Tapes", words: ["TAPE"] },
+    { id: REST_PART, name: "", rest: true, words: [] },
+  ] },
 };
 
-/* The short name a block heading starts with. */
-export const RANGE_SHORT = {
-  Oswin: "Oswin", "VP-PP": "VP Plastics — PP", "Hansa-PP": "Hansa — PP",
-  "Hansa-GRN": "Hansa — GRN", "VP-GRN": "VP Plastics — GRN", Kiran: "Kiran",
+const MAX_PARTS = 12;
+const MAX_WORDS = 20;
+export const squash = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+
+const lookup = (table, name) => {
+  if (!table || typeof table !== "object") return null;
+  const key = squash(name).toLowerCase();
+  const k = Object.keys(table).find((x) => squash(x).toLowerCase() === key);
+  return k == null ? null : table[k];
 };
 
-export function itemCategory(it) {
-  const raw = String(it?.gd || "").trim() || String(it?.code || "").trim();
-  const m = /^[A-Za-z]+/.exec(raw);
-  return m ? m[0].toUpperCase() : "";
+/* [{id, name, rest, words}] — words in capitals, at most one "everything
+   else" (put last when none was given), a sub-group with no words left out.
+   Mirrors calc.clean_parts. */
+export function cleanParts(parts) {
+  const out = [], ids = new Set();
+  let hasRest = false;
+  (Array.isArray(parts) ? parts : []).slice(0, MAX_PARTS + 1).forEach((p) => {
+    if (!p || typeof p !== "object") return;
+    const rest = !!p.rest;
+    if (rest && hasRest) return;
+    const words = [];
+    if (!rest) {
+      (Array.isArray(p.words) ? p.words : []).slice(0, MAX_WORDS).forEach((w) => {
+        const t = squash(w).toUpperCase().slice(0, 40);
+        if (t && !words.includes(t)) words.push(t);
+      });
+      if (!words.length) return;
+    }
+    let id = rest ? REST_PART : (String(p.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24) || `p${out.length}`);
+    while (ids.has(id)) id = `${id.slice(0, 20)}${out.length}`;
+    ids.add(id);
+    hasRest = hasRest || rest;
+    out.push({ id, name: squash(p.name).slice(0, 60), rest, words });
+  });
+  if (!hasRest) out.push({ id: REST_PART, name: "", rest: true, words: [] });
+  return out;
 }
 
-export function rangeBlocks(range, groups = DEFAULT_GROUPS) {
-  const all = groups || DEFAULT_GROUPS;
-  const key = Object.keys(all).find((k) => k.toLowerCase() === String(range || "").toLowerCase());
-  const list = (key ? all[key] : []).map((g) => ({ ...g, cats: (g.cats || []).map((c) => String(c).toUpperCase()) }));
-  return list.some((g) => g.rest) ? list : [{ ...REST_GROUP }, ...list];
+const supplierWords = (s) => `${s?.code || ""} ${s?.name || ""}`.toLowerCase();
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/* Supplier ids in the order a group lists them — an entry is an id, or a word
+   a supplier's code or name starts with. Mirrors calc.resolve_suppliers. */
+export function resolveSuppliers(entries, suppliers = []) {
+  const out = [];
+  const list = (suppliers || []).filter((s) => s?.id);
+  const byId = new Set(list.map((s) => s.id));
+  const ordered = [...list].sort((a, b) => {
+    const x = String(a.name || a.code || "").toLowerCase(), y = String(b.name || b.code || "").toLowerCase();
+    return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  (Array.isArray(entries) ? entries : []).forEach((e) => {
+    const t = String(e ?? "").trim();
+    if (!t) return;
+    const found = byId.has(t) ? [t]
+      : ordered.filter((s) => new RegExp(`\\b${escRe(t.toLowerCase())}`).test(supplierWords(s))).map((s) => s.id);
+    found.forEach((id) => { if (!out.includes(id)) out.push(id); });
+  });
+  return out;
 }
 
-/* Which block of its range an item sits in. `label` is what a heading prints:
-   the range for its rest block, "Oswin · PMF" for a named group. */
-export function itemBlock(it, supplier = "", groups = DEFAULT_GROUPS) {
-  const range = rangeKey(it, supplier);
-  const blocks = rangeBlocks(range, groups);
-  const cat = itemCategory(it);
-  let at = blocks.findIndex((g) => !g.rest && cat && g.cats.includes(cat));
-  if (at < 0) at = blocks.findIndex((g) => g.rest);
-  const g = blocks[at];
-  const listed = !g.rest && (g.sort || "listed") === "listed";
-  const short = rangeShort(range, typeof supplier === "object" && supplier ? [supplier] : []);
-  return {
-    range, at, catAt: listed && g.cats.includes(cat) ? g.cats.indexOf(cat) : 0,
-    key: `${range}#${g.id || at}`, name: g.name || "", rest: !!g.rest,
-    label: g.rest ? (g.name ? `${short} · ${g.name}` : short) : `${short} · ${g.name || g.cats.join(" + ")}`,
-  };
+/* The board as it stands, one entry per group on the list, in its order.
+   Mirrors calc.resolve_layout. */
+export function resolveLayout(names, saved, suppliers = []) {
+  return (names || []).map((name) => {
+    const cfg = lookup(saved, name) || lookup(DEFAULT_LAYOUT, name) || {};
+    return {
+      name,
+      sort: cfg.sort === SORT_SIZE || cfg.sort === SORT_CODE ? cfg.sort : SORT_CODE,
+      suppliers: resolveSuppliers(cfg.suppliers, suppliers),
+      parts: cleanParts(cfg.parts),
+    };
+  });
 }
 
-/* A sort key: [range place, block, category in block, bore, group, length,
-   code shared with the PH twin, PH, GD code, code]. */
-export function itemRank(it, supplier = "", sequence = DEFAULT_SEQUENCE, groups = DEFAULT_GROUPS) {
-  const seq = (sequence?.length ? sequence : DEFAULT_SEQUENCE).map((s) => String(s).toLowerCase());
-  const key = rangeKey(it, supplier);
-  const found = key ? seq.indexOf(key.toLowerCase()) : -1;
-  const at = found < 0 ? seq.length : found;
-  const blk = itemBlock(it, supplier, groups);
+export const defaultLayout = (suppliers = []) => resolveLayout(PRODUCT_GROUPS, null, suppliers);
+
+/* The Group an item is listed under: its own, else its supplier's. */
+export function itemGroup(it, supplier = "") {
+  const own = squash(pick(it, "product_group", "productGroup"));
+  if (own) return own;
+  return defaultProductGroup(supplier || "", {
+    group: it?.group, code: it?.code, gd: it?.gd, sticker_rule: pick(it, "sticker_rule", "stickerRule"),
+  });
+}
+
+/* Which sub-group of its group an item falls in — its index in `parts`. */
+export function itemPart(it, parts = []) {
+  const text = squash(["code", "gd", "group", "description"].map((k) => String(it?.[k] || "")).join(" ")).toUpperCase();
+  const at = parts.findIndex((p) => !p.rest && (p.words || []).some((w) => w && text.includes(w)));
+  if (at >= 0) return at;
+  const rest = parts.findIndex((p) => p.rest);
+  return rest >= 0 ? rest : parts.length;
+}
+
+const NO_GROUP = { sort: SORT_CODE, suppliers: [], parts: cleanParts([]) };
+
+/* Where an item sits: its group, sub-group and supplier on the board. */
+function placeOf(it, supplier, layout) {
+  const groups = layout || defaultLayout([]);
+  const own = itemGroup(it, supplier);
+  const name = own.toLowerCase();
+  const found = groups.findIndex((g) => String(g.name).toLowerCase() === name);
+  const g = found >= 0 ? groups[found] : NO_GROUP;
+  const part = itemPart(it, g.parts);
+  return { groups, found, g, own, off: found >= 0 ? "" : (name || "\uffff"), part };
+}
+
+/* A sort key: [group, group not on the list, sub-group, supplier, supplier not
+   placed, bore, size band, length, code shared with the PH twin, PH, GD code,
+   code]. Mirrors calc.item_rank. */
+export function itemRank(it, supplier = "", layout) {
+  const { groups, found, g, off, part } = placeOf(it, supplier, layout);
+  const sid = typeof supplier === "object" && supplier ? supplier.id : undefined;
+  const order = g.suppliers || [];
+  const sAt = sid != null && order.includes(sid) ? order.indexOf(sid) : order.length;
+  const sName = sAt < order.length ? ""
+    : (typeof supplier === "string" ? supplier : String(supplier?.name || supplier?.code || "")).toLowerCase();
   const gd = String(it?.gd || it?.code || "");
   const code = String(it?.code || "");
-  if (key === "Oswin") {
+  const head = [found >= 0 ? found : groups.length, off, part, sAt, sName];
+  if (g.sort === SORT_SIZE) {
     const [len, stem, ph] = pipeLength(it);
-    return [at, blk.at, blk.catAt, boreMm(it), String(it?.group || ""), len, stem, ph, gd, code];
+    return [...head, boreMm(it), String(it?.group || ""), len, stem, ph, gd, code];
   }
-  return [at, blk.at, blk.catAt, 0, "", 0, gd, 0, gd, code];
+  return [...head, 0, "", 0, gd, 0, gd, code];
+}
+
+/* Which block — group and sub-group — an item sits in. `label` is what a
+   heading prints ("PP Moulded Fittings", "PP Extruded Pipes – BST, M/F · M/F");
+   `range` its supplier's range, for the papers that still go by it. */
+export function itemBlock(it, supplier = "", layout) {
+  const { groups, found, g, own, off, part } = placeOf(it, supplier, layout);
+  const p = g.parts[part] || { id: REST_PART, name: "", rest: true };
+  const group = found >= 0 ? groups[found].name : own;
+  return {
+    range: rangeKey(it, supplier), at: found >= 0 ? found : groups.length, part,
+    key: `${found >= 0 ? found : groups.length}|${off}#${p.id}`,
+    group, name: p.name || "", rest: !!p.rest,
+    label: group ? (p.name ? `${group} · ${p.name}` : group) : (p.name || "No group"),
+  };
 }
 
 /* Letter by letter, as the server compares them — not localeCompare, which
@@ -224,24 +282,26 @@ export const cmpKey = (a, b) => {
 /* A comparator over items, given the suppliers they point at. `getItem` lets
    it sort anything that carries an item (a line, a row) rather than the item
    itself. Stable: equal items keep the order they came in. */
-export function bySequence({ suppliers = [], sequence, groups, getItem = (x) => x, supplierOf } = {}) {
+export function bySequence({ suppliers = [], layout, getItem = (x) => x, supplierOf } = {}) {
   const supOf = Object.fromEntries((suppliers || []).map((s) => [s.id, s]));
+  const board = layout || defaultLayout(suppliers);
   const keyOf = (x) => {
     const it = getItem(x) || {};
     const sid = supplierOf ? supplierOf(x) : (it.supplier_id ?? it.supplierId);
-    return itemRank(it, supOf[sid] || "", sequence, groups || DEFAULT_GROUPS);
+    return itemRank(it, supOf[sid] || "", board);
   };
   return (a, b) => cmpKey(keyOf(a), keyOf(b));
 }
 
 /* A function naming the block anything that carries an item sits in, for the
    headings a list is broken up by. Same arguments as bySequence. */
-export function blockOf({ suppliers = [], groups, getItem = (x) => x, supplierOf } = {}) {
+export function blockOf({ suppliers = [], layout, getItem = (x) => x, supplierOf } = {}) {
   const supOf = Object.fromEntries((suppliers || []).map((s) => [s.id, s]));
+  const board = layout || defaultLayout(suppliers);
   return (x) => {
     const it = getItem(x) || {};
     const sid = supplierOf ? supplierOf(x) : (it.supplier_id ?? it.supplierId);
-    return itemBlock(it, supOf[sid] || "", groups || DEFAULT_GROUPS);
+    return itemBlock(it, supOf[sid] || "", board);
   };
 }
 

@@ -154,7 +154,7 @@ class Areas(Guarded):
             "orders.entry": [("POST", "/api/purchase-orders"), ("PUT", "/api/purchase-orders/PO1")],
             "shipment.packing": [("POST", "/api/invoices"), ("POST", "/api/invoices/open-orders"), ("POST", "/api/invoices/allocation-preview")],
             "shipment.details": [("POST", "/api/invoices"), ("PUT", "/api/invoices/zzz")],
-            "setup.items": [("POST", "/api/items"), ("PUT", "/api/options/item-sequence")],
+            "setup.items": [("POST", "/api/items"), ("PUT", "/api/options/group-layout")],
             "setup.parties": [("POST", "/api/buyers"), ("POST", "/api/suppliers"), ("POST", "/api/transports"),
                               ("PUT", "/api/options/commission")],
             "reports.costing": [("PUT", "/api/costing/params"), ("PUT", "/api/costing/invoice/zzz")],

@@ -520,6 +520,9 @@ class ItemBase(BaseModel):
     fob_mode: str = "100"
     unit_fob100: float = 0.0
     group: str = ""
+    # Setup → Additional settings → Groups & order (V-7.12.3); "" = not given — a new
+    # item then takes its supplier's (calc.default_product_group).
+    product_group: str = ""
     source_sheet: str = ""
     supplier_id: Optional[str] = None
     packaging_type: str = "Cartons"
@@ -530,6 +533,12 @@ class ItemBase(BaseModel):
     @classmethod
     def _packaging_default(cls, v):
         return str(v or "").strip() or "Cartons"
+
+    @field_validator("product_group", mode="before")
+    @classmethod
+    def _product_group_text(cls, v):
+        # A row from before V-7.12.2 holds NULL until migrate.py fills it.
+        return " ".join(str(v or "").split())[:200]
 
 
 class _ItemFigures(BaseModel):
@@ -581,6 +590,7 @@ class ItemUpdate(_ItemFigures):
     fob_mode: Optional[str] = None
     unit_fob100: Optional[float] = None
     group: Optional[str] = None
+    product_group: Optional[str] = None
     source_sheet: Optional[str] = None
     supplier_id: Optional[str] = None
     packaging_type: Optional[str] = None

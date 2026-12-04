@@ -7,6 +7,28 @@
 
 export const RELEASES = [
   {
+    version: "7.12.3",
+    date: "2026-12-05",
+    notes: [
+      "Setup → Additional settings → Groups & order: one board in place of Groups, Supplier sequence and Item groups. It reads top to bottom as every list, report and paper prints the goods — the groups in order, then each group's sub-groups, then its suppliers in the order set, then by size & length or A → Z by code. Record packing numbers the cartons the same way.",
+      "The standard order: PP Extruded Pipes – BST, M/F (Oswin — the BST pipes, then the M/F pipes, each by size and length); Hydro Tubes (PFH) by size and length; PP Moulded Fittings (Kiran, Hansa, VP — each A → Z); Nylon Moulded Fittings (Hansa, VP — A → Z); Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes (the labels, then the boxes — Hansa, then Pushpam — then the tapes). \"Standard order\" puts the board back to it.",
+      "Click a group (or its pencil) to rename it, move its sub-groups and suppliers up or down, add a sub-group with the words that pick its items (e.g. PMF, M X F), choose size & length or A → Z — and see exactly how its items will print before saving. The ↑ ↓ beside a group moves the whole group.",
+      "Add a group at the foot of the board and it is offered in Setup → Items → Group at once. Removing a group can move its items to another group in the same step; renaming one renames it on every item.",
+      "The papers head each group and sub-group (PP Extruded Pipes – BST, M/F · BST, … · M/F, Hydro Tubes (PFH) …), the supplier POs give each its own annexure, and an item's Group decides its PP or GRN tab.",
+    ],
+  },
+  {
+    version: "7.12.2",
+    date: "2026-12-04",
+    notes: [
+      "Suppliers' Reports → Packing: a new PACKED IN column says whether each line goes in a BUNDLE or a CARTON, and under the TOTAL two rows split the pieces and boxes into CARTONS and BUNDLES. The preview, PDF, Word and Excel all carry them; in the Excel the split follows the PACKED IN column.",
+      "Setup → Additional settings → Groups is now the list of what the goods are: PP Extruded Pipes – BST, M/F; Hydro Tubes (PFH); PP Moulded Fittings; Nylon Moulded Fittings; Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes. Rename, add or remove any of them — a renamed group follows onto every item in it.",
+      "Setup → Items → Group picks from that list (+ adds a new one), on existing items and on new ones. Every item has been given its supplier's: Oswin's pipes PP Extruded Pipes – BST, M/F and its PFH tubes Hydro Tubes; Kiran, VP and Hansa's PP range PP Moulded Fittings and their GRN range Nylon Moulded Fittings; the corrugated boxes Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes. A new item starts in its supplier's. Change it on the item and the papers print it in that group's table.",
+      "Setup → Items: the old size bands (15 MM (1/2\"), PP PIPES M/F THREADED, GRN Range …) stay on every item as its Size band — the supplier sheets still band and size the pipes by it. The Items page filters by Group.",
+      "Setup: Statutory details now comes before Additional settings.",
+    ],
+  },
+  {
     version: "7.12.1",
     date: "2026-12-03",
     notes: [

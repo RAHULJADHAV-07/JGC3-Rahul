@@ -205,43 +205,47 @@ class LinePackaging(Base):
 
 
 class Groups(Base):
+    """The list items pick their Group from — Setup → Additional settings →
+    Groups (V-7.12.2 took the place of the old list of size bands)."""
     def groups(self):
-        return self.ok(self.client.get("/api/options"))["groups"]
+        return self.ok(self.client.get("/api/options"))["product_groups"]
 
     def item(self, n):
         return next(i for i in self.ok(self.client.get("/api/items")) if i["id"] == self.i[n])
 
-    def test_the_list_starts_from_the_items_and_follows_them(self):
-        for n, g in ((1, '25 MM (1")'), (2, '15 MM (1/2")'), (3, "PP Moulded"), (4, '100 MM (4")'), (5, "GRN Range")):
-            self.ok(self.client.put(f"/api/items/{self.i[n]}", json={"group": g}))
-        # Never saved: worked out from the items, sizes by their millimetres, then the rest.
-        self.assertEqual(self.groups(), ['15 MM (1/2")', '25 MM (1")', '100 MM (4")', "GRN Range", "PP Moulded"])
-        # Saved, edited and added to.
-        self.ok(self.client.put("/api/options/list/groups", json={
-            "values": ['15 MM (1/2")', '25 MM (1")', '100 MM (4")', "GRN Range", "PP Moulded", "HYDRO TUBES"]}))
-        self.assertIn("HYDRO TUBES", self.groups())
+    def test_the_list_is_edited_and_the_items_follow(self):
+        self.ok(self.client.put("/api/options/list/product_groups", json={
+            "values": ["PP Moulded Fittings", "Nylon Moulded Fittings", "HYDRO TUBES"]}))
+        self.ok(self.client.put(f"/api/items/{self.i[3]}", json={"product_group": "Nylon Moulded Fittings"}))
         # Renamed: every item in it follows; untouched items keep theirs.
-        self.ok(self.client.put("/api/options/list/groups", json={
-            "values": ['15 MM (1/2")', '25 MM (1")', '100 MM (4")', "GRN Range", "PP MOULDED FITTINGS", "HYDRO TUBES"],
-            "renames": {"PP Moulded": "PP MOULDED FITTINGS"}}))
-        self.assertEqual(self.item(3)["group"], "PP MOULDED FITTINGS")
-        self.assertEqual(self.item(1)["group"], '25 MM (1")')
+        self.ok(self.client.put("/api/options/list/product_groups", json={
+            "values": ["PP MOULDED", "Nylon Moulded Fittings", "HYDRO TUBES"],
+            "renames": {"PP Moulded Fittings": "PP MOULDED"}}))
+        self.assertEqual(self.item(1)["product_group"], "PP MOULDED")
+        self.assertEqual(self.item(3)["product_group"], "Nylon Moulded Fittings")
         # Removed: the items keep it until changed; the list no longer offers it.
-        self.ok(self.client.put("/api/options/list/groups", json={"values": ['15 MM (1/2")', '25 MM (1")', "HYDRO TUBES"]}))
-        self.assertEqual(self.item(4)["group"], '100 MM (4")')
-        self.assertNotIn('100 MM (4")', self.groups())
+        self.ok(self.client.put("/api/options/list/product_groups", json={"values": ["PP MOULDED", "HYDRO TUBES"]}))
+        self.assertEqual(self.item(3)["product_group"], "Nylon Moulded Fittings")
+        self.assertNotIn("Nylon Moulded Fittings", self.groups())
+        # The old list of size bands is gone from Additional settings.
+        self.assertNotIn("groups", self.ok(self.client.get("/api/options")))
+        self.assertEqual(self.client.put("/api/options/list/groups", json={"values": ["X"]}).status_code, 404)
 
     def test_an_item_saved_with_a_new_group_or_packaging_joins_the_list(self):
-        self.ok(self.client.put("/api/options/list/groups", json={"values": ["PP"]}))
+        self.ok(self.client.put("/api/options/list/product_groups", json={"values": ["PP"]}))
         self.ok(self.client.put("/api/options/list/packaging_types", json={"values": ["Cartons"]}))
-        self.ok(self.client.put(f"/api/items/{self.i[1]}", json={"group": "DEMO2", "packaging_type": "Crate"}))
+        self.ok(self.client.put(f"/api/items/{self.i[1]}", json={"product_group": "DEMO2", "packaging_type": "Crate"}))
         self.assertEqual(self.groups(), ["PP", "DEMO2"])
         self.assertEqual(self.ok(self.client.get("/api/options"))["packaging_types"], ["Cartons", "Crate"])
         made = self.ok(self.client.post("/api/items", json={
             "code": "N1", "gd": "N1", "description": "New", "packing": 10, "supplier_id": self.sup["id"],
-            "group": "pp", "packaging_type": "Cartons"}), 201)
+            "product_group": "pp", "packaging_type": "Cartons"}), 201)
         self.assertEqual(self.groups(), ["PP", "DEMO2"])        # "pp" is PP already
-        self.assertEqual(made["group"], "PP")                   # in the list's spelling
+        self.assertEqual(made["product_group"], "PP")           # in the list's spelling
+        # The size band is the item's own text now — no list behind it.
+        out = self.ok(self.client.put(f"/api/items/{self.i[1]}", json={"group": '25 MM (1")'}))
+        self.assertEqual(out["group"], '25 MM (1")')
+        self.assertEqual(self.groups(), ["PP", "DEMO2"])
 
 
 class Renumber(Base):

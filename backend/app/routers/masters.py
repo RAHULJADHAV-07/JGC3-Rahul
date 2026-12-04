@@ -76,7 +76,7 @@ def derive(rows: list[schemas.ItemDeriveIn], db: Session = Depends(get_db)):
             "supplier_id": it.supplier_id, "packing": it.packing,
             **calc.derive_line(it, r.qty, r.rbi, snapshot=snap),
         })
-    # In the item sequence, blocks and all (Setup → Additional settings), so a
+    # In the item order (Setup → Additional settings → Groups & order), so a
     # summary reads in the order the order's documents will print it.
     rank = options.item_rank(db)
     out.sort(key=lambda x: rank(items[x["item_id"]]))

@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Truck, Package, Wallet, Anchor, MapPin, Landmark, ListOrdered, Plus, Pencil, Trash2, Check, X,
-  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, RotateCcw, AlertTriangle, Layers, Ruler, FolderTree,
+  Truck, Package, Wallet, Anchor, MapPin, Landmark, Plus, Pencil, Trash2, Check, X,
+  RotateCcw, AlertTriangle, Ruler,
 } from "lucide-react";
 import {
-  Card, CardHead, Btn, Field, Input, Pill, Mono, Note, Empty, Spinner, ErrorState, Modal, Seg, Select, NumberInput,
+  Card, CardHead, Btn, Field, Input, Pill, Mono, Note, Empty, Spinner, ErrorState, Modal, NumberInput,
 } from "../../components/ui/index.jsx";
 import { ShipSpin } from "../../components/ui/ShipLoader.jsx";
-import { useOptions, useOptionMutations, useSaveList, useItems, useSuppliers } from "../../api/hooks.js";
+import { useOptions, useOptionMutations, useSaveList, useItems } from "../../api/hooks.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
-import {
-  DEFAULT_GROUPS, rangeBlocks, rangeKey, itemCategory, fullSequence, rangeLabel, rangeShort,
-} from "../../lib/sequence.js";
+import GroupsOrderCard from "./GroupsOrderCard.jsx";
 import { MODES, MODE_LISTS } from "../../lib/modes.js";
 import { cleanRules, isBundleName, ownPack, rulePack, samePack } from "../../lib/packaging.js";
 
@@ -20,8 +18,10 @@ import { cleanRules, isBundleName, ownPack, rulePack, samePack } from "../../lib
    The short lists the shipment forms pick from, each kept here once rather
    than typed fresh on every invoice: terms of delivery, packaging types,
    terms of payment, ports of loading and the ports buyers are shipped to — and
-   the bank accounts the export proceeds come in through. Then the order every
-   list in the app is read in, and the groups a range is split into.
+   the bank accounts the export proceeds come in through. Then Groups & order
+   (V-7.12.3): the Groups an item is picked into and, in one board, the order
+   every list and paper reads the goods in — it took the place of the Groups
+   list, the Supplier sequence and the Item groups.
 
    Each list works the same way: type an entry, Add, and it joins the list
    underneath; the pencil corrects one, the bin removes it. Terms of delivery,
@@ -40,8 +40,6 @@ const LISTS = [
     hint: "Where the goods are loaded — a sea port, an air cargo terminal or a land border. Offered on shipments of the modes ticked." },
   { key: "ports_ship_to", title: "Ship to port", icon: MapPin, eg: "e.g. FREMANTLE",
     hint: "Offered on shipments of the modes ticked — a buyer's own ports (Setup → Buyers) come first. Removing one takes it off the buyers too." },
-  { key: "groups", title: "Groups", icon: FolderTree, eg: 'e.g. 63 MM (2")', itemField: "group",
-    hint: "The Group each item belongs to — picked from this list on the item form (Setup → Items). Correcting a name here renames it on every item in it. The papers read the name: a size such as 25 MM (1\") opens its own band on the supplier sheets and sorts by bore; GRN / NYLON, MOULDED, M/F and CORRUGATED decide which table an item prints in." },
 ];
 
 /* The small turning circle every Setup save shows on whatever it is saving. */
@@ -377,274 +375,6 @@ function BanksCard({ banks, m }) {
   );
 }
 
-/* ---------------- the item sequence ---------------- */
-
-function SequenceCard({ sequence, defaults, suppliers, counts, m }) {
-  const toast = useToast();
-  const [list, setList] = useState(sequence);
-  useEffect(() => setList(sequence), [sequence.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = list.join("|") !== sequence.join("|");
-  const swap = (i, j) => setList((l) => { const a = [...l]; [a[i], a[j]] = [a[j], a[i]]; return a; });
-
-  return (
-    <Card className="opt-card">
-      <CardHead icon={ListOrdered} title="Supplier sequence"
-        hint="The order items are listed in on every report and download when “All suppliers” is chosen, and the order record packing numbers cartons in. Oswin sorts by bore — 15 MM, 20 MM, 25 MM … A supplier added under Suppliers joins the end." />
-      <div className="opt-body">
-        <ol className="seq-list">
-          {list.map((k, i) => (
-            <li key={k} className="seq-item">
-              <span className="seq-n">{i + 1}</span>
-              <span className="opt-text">
-                {rangeLabel(k, suppliers)}
-                {counts && !counts[k] && <span className="grp-sub"> · No items</span>}
-              </span>
-              <button type="button" className="icon-btn bare" title="Move up" disabled={i === 0} onClick={() => swap(i, i - 1)}><ArrowUp size={14} /></button>
-              <button type="button" className="icon-btn bare" title="Move down" disabled={i === list.length - 1} onClick={() => swap(i, i + 1)}><ArrowDown size={14} /></button>
-            </li>
-          ))}
-        </ol>
-        <div className="row wrap" style={{ gap: 8 }}>
-          <Btn size="sm" icon={m.saveSequence.isPending ? SpinIcon : Check} disabled={!dirty || m.saveSequence.isPending}
-            onClick={() => m.saveSequence.mutate(list, { onSuccess: () => toast("Supplier sequence saved") })}>
-            {m.saveSequence.isPending ? "Saving…" : "Save order"}
-          </Btn>
-          <Btn size="sm" variant="ghost" icon={RotateCcw} disabled={list.join("|") === defaults.join("|")}
-            onClick={() => setList(defaults)}>Default order</Btn>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/* ---------------- the item groups inside each range ----------------
-
-   A range's goods can print as more than one table — Oswin's M/F threaded
-   pipes (PMF…) in a block of their own below the rest of Oswin, by default.
-   An item's category is the letters its GD code starts with (PE, PEL, PFH,
-   PMF, PP …). Here each range's categories are put into groups: the groups
-   are listed in order (move them up or down), a group's categories in the
-   order they should print, and anything no group names stays in "Everything
-   else", in the range's own order (Oswin by bore). A category typed here that
-   no item has yet is kept for the items added under it later. */
-
-const clone = (g) => JSON.parse(JSON.stringify(g || {}));
-/* Two settings that print the same: ranges with only their rest block
-   dropped, every block in one shape — so "unsaved" means a real change. */
-const norm = (g) => JSON.stringify(Object.keys(g || {}).sort().map((r) => [r, (g[r] || [])
-  .map((b) => ({ id: b.rest ? "rest" : b.id, name: b.name || "", rest: !!b.rest, cats: b.rest ? [] : b.cats || [], sort: b.rest ? "natural" : b.sort || "listed" }))])
-  .filter(([, list]) => list.length > 1 || list.some((b) => !b.rest || b.name)));
-const sameGroups = (a, b) => norm(a) === norm(b);
-
-function GroupBlock({ g, i, count, cats, free, onChange, onMove, onRemove }) {
-  const [pick, setPick] = useState("");
-  const [typed, setTyped] = useState("");
-  const set = (patch) => onChange({ ...g, ...patch });
-  const addCat = (c) => {
-    const code = String(c || "").replace(/[^A-Za-z]/g, "").toUpperCase();
-    if (!code || g.cats.includes(code)) return;
-    set({ cats: [...g.cats, code] });
-    setPick(""); setTyped("");
-  };
-  const moveCat = (from, to) => {
-    if (to < 0 || to >= g.cats.length) return;
-    const next = [...g.cats];
-    [next[from], next[to]] = [next[to], next[from]];
-    set({ cats: next });
-  };
-  const countOf = (c) => cats.find((x) => x.cat === c)?.count || 0;
-
-  return (
-    <li className="grp-card">
-      <div className="grp-head">
-        <span className="seq-n">{i + 1}</span>
-        {g.rest ? (
-          <span className="opt-text">Everything else <span className="grp-sub">— whatever no group names, in the range's own order</span></span>
-        ) : (
-          <Input className="input-sm grp-name" value={g.name} placeholder="Group name, e.g. PMF"
-            aria-label="Group name" onChange={(e) => set({ name: e.target.value })} />
-        )}
-        <button type="button" className="icon-btn bare" title="Print this block earlier" disabled={i === 0} onClick={() => onMove(i, i - 1)}><ArrowUp size={14} /></button>
-        <button type="button" className="icon-btn bare" title="Print this block later" disabled={i === count - 1} onClick={() => onMove(i, i + 1)}><ArrowDown size={14} /></button>
-        {!g.rest && <button type="button" className="icon-btn bare" title="Remove this group — its categories go back to “Everything else”" onClick={onRemove}><Trash2 size={14} /></button>}
-      </div>
-
-      {g.rest ? (
-        <div className="grp-cats">
-          {free.length
-            ? free.map((c) => <span key={c.cat} className="grp-chip ro"><Mono>{c.cat}</Mono> <span className="grp-n">{c.count}</span></span>)
-            : <span className="grp-sub">Every category is in a group.</span>}
-        </div>
-      ) : (
-        <>
-          <div className="grp-cats">
-            {g.cats.length ? g.cats.map((c, ci) => (
-              <span key={c} className="grp-chip">
-                {g.sort === "listed" && g.cats.length > 1 && (
-                  <button type="button" className="icon-btn bare" title="Earlier in the group" disabled={ci === 0} onClick={() => moveCat(ci, ci - 1)}><ArrowLeft size={12} /></button>
-                )}
-                <Mono>{c}</Mono> <span className="grp-n">{countOf(c) || "new"}</span>
-                {g.sort === "listed" && g.cats.length > 1 && (
-                  <button type="button" className="icon-btn bare" title="Later in the group" disabled={ci === g.cats.length - 1} onClick={() => moveCat(ci, ci + 1)}><ArrowRight size={12} /></button>
-                )}
-                <button type="button" className="icon-btn bare" title={`Take ${c} out of this group`} onClick={() => set({ cats: g.cats.filter((x) => x !== c) })}><X size={12} /></button>
-              </span>
-            )) : <span className="grp-sub" style={{ color: "var(--amber-ink)" }}>Add at least one category.</span>}
-          </div>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <Select className="input-sm" style={{ flex: "1 1 170px", maxWidth: 220 }} value={pick} aria-label="Add a category to this group"
-              onChange={(e) => { setPick(e.target.value); addCat(e.target.value); }}>
-              <option value="">Add a category…</option>
-              {free.map((c) => <option key={c.cat} value={c.cat}>{c.cat} · {c.count} item{c.count === 1 ? "" : "s"} ({c.sample.join(", ")})</option>)}
-            </Select>
-            <Input className="input-sm" style={{ flex: "1 1 120px", maxWidth: 170 }} value={typed} placeholder="or type one, e.g. PFH"
-              aria-label="Type a category" onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addCat(typed)} />
-            <Btn size="sm" variant="ghost" icon={Plus} disabled={!typed.trim()} onClick={() => addCat(typed)}>Add</Btn>
-            <span className="grow" />
-            <Seg value={g.sort} onChange={(v) => set({ sort: v })}
-              options={[["listed", "As listed"], ["natural", "By size"]]} />
-          </div>
-        </>
-      )}
-    </li>
-  );
-}
-
-/* { categories: { range: [{ cat, count, sample }] }, counts: { range: items } }
-   — the categories the item master holds in each range, and how many items
-   each range has, worked out here from the items the browser already has
-   rather than asked of the server on every settings read. `counts` is null
-   until the items are in, so no range reads "No items" while they load. */
-function useCategories(suppliers) {
-  const items = useItems().data;
-  return useMemo(() => {
-    const supOf = Object.fromEntries((suppliers || []).map((x) => [x.id, x]));
-    const found = {};
-    const counts = {};
-    (items || []).forEach((it) => {
-      const range = rangeKey(it, supOf[it.supplier_id] || "");
-      if (!range) return;
-      counts[range] = (counts[range] || 0) + 1;
-      const cat = itemCategory(it);
-      if (!cat) return;
-      const c = ((found[range] ||= {})[cat] ||= { cat, count: 0, sample: [] });
-      c.count += 1;
-      if (c.sample.length < 3) c.sample.push(it.gd || it.code);
-    });
-    const categories = Object.fromEntries(Object.entries(found)
-      .map(([r, cs]) => [r, Object.values(cs).sort((a, b) => a.cat.localeCompare(b.cat))]));
-    return { categories, counts: items && suppliers ? counts : null };
-  }, [items, suppliers]);
-}
-
-/* What a range prints as — "Oswin → Oswin · PMF", or one table. `short` is
-   the range's short name (rangeShort). */
-const printsAs = (short, blocks) => blocks.map((b) => (b.rest
-  ? short + (b.name ? ` · ${b.name}` : "")
-  : `${short} · ${b.name || b.cats.join(" + ") || "…"}`)).join("  →  ");
-
-/* One range's groups, edited in a popup: the blocks in print order, Reset to
-   the range's default, and Save — which writes this range and leaves every
-   other range as it was saved. */
-function RangeGroupsModal({ range, short, empty, saved, categories, m, onClose }) {
-  const toast = useToast();
-  const [blocks, setBlocks] = useState(() => clone(rangeBlocks(range, saved)));
-  const cats = categories[range] || [];
-  const taken = new Set(blocks.flatMap((b) => (b.rest ? [] : b.cats)));
-  const free = cats.filter((c) => !taken.has(c.cat));
-  const withThis = (list) => ({ ...clone(saved), [range]: list });
-  const dirty = !sameGroups(withThis(blocks), saved);
-  const isDefault = sameGroups(withThis(blocks), withThis(rangeBlocks(range, DEFAULT_GROUPS)));
-  const incomplete = blocks.some((b) => !b.rest && !(b.cats || []).length);
-
-  const move = (from, to) => {
-    if (to < 0 || to >= blocks.length) return;
-    const next = [...blocks];
-    [next[from], next[to]] = [next[to], next[from]];
-    setBlocks(next);
-  };
-  const save = () => m.saveGroups.mutate(withThis(blocks), {
-    onSuccess: () => { toast(`${short}: item groups saved — lists and documents follow them now`); onClose(); },
-  });
-
-  return (
-    <Modal title={`Item groups · ${short}`} icon={Layers} onClose={onClose}
-      hint="Each block prints as a table of its own, in this order, on the order and invoice summaries and on every download. Anything no group names stays in “Everything else”. Inside a group, “As listed” prints the categories in the order shown; “By size” mixes them in the range's own order (Oswin by bore)."
-      footer={<>
-        <Btn size="sm" variant="ghost" icon={RotateCcw} disabled={isDefault} onClick={() => setBlocks(clone(rangeBlocks(range, DEFAULT_GROUPS)))}>
-          Reset to default
-        </Btn>
-        <div className="row" style={{ gap: 8 }}>
-          <Btn size="sm" variant="ghost" onClick={onClose}>Cancel</Btn>
-          <Btn size="sm" icon={m.saveGroups.isPending ? SpinIcon : Check} disabled={!dirty || incomplete || m.saveGroups.isPending} onClick={save}>
-            {m.saveGroups.isPending ? "Saving…" : "Save groups"}
-          </Btn>
-        </div>
-      </>}>
-      <div className="stack-sm">
-        {empty && <Note tone="amber" icon={AlertTriangle}>No items for {short} yet — groups set here apply to its items once they are added.</Note>}
-        <ol className="grp-list">
-          {blocks.map((g, i) => (
-            <GroupBlock key={g.id || i} g={g} i={i} count={blocks.length} cats={cats} free={free}
-              onChange={(ng) => setBlocks(blocks.map((b, j) => (j === i ? ng : b)))}
-              onMove={move} onRemove={() => setBlocks(blocks.filter((_, j) => j !== i))} />
-          ))}
-        </ol>
-        <div className="opt-hint">
-          Prints as: {printsAs(short, blocks)}{blocks.length < 2 && " (one table, as before)"}
-        </div>
-        {incomplete && <Note tone="amber" icon={AlertTriangle}>Every group needs at least one category — add one, or remove the group.</Note>}
-        <div>
-          <Btn size="sm" variant="teal" icon={Plus}
-            onClick={() => setBlocks([...blocks, { id: `g${Date.now().toString(36)}`, name: "", cats: [], sort: "listed" }])}>
-            Add a group
-          </Btn>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-/* The card itself: one row per range, saying what it prints as. Clicking a
-   range opens its groups in a popup. */
-function ItemGroupsCard({ saved, sequence, suppliers, categories, counts, m }) {
-  const [open, setOpen] = useState(null);
-
-  return (
-    <Card className="opt-card">
-      <CardHead icon={Layers} title="Item groups"
-        hint="Split a supplier's range into blocks that print as tables of their own. A category is the letters a GD code starts with (PE, PMF, PFH …). Click a range to change its groups." />
-      <div className="opt-body">
-        <ol className="seq-list">
-          {sequence.map((r) => {
-            const blocks = rangeBlocks(r, saved);
-            const short = rangeShort(r, suppliers);
-            const empty = counts && !counts[r];
-            return (
-              <li key={r}>
-                <button type="button" className="seq-item grp-row" onClick={() => setOpen(r)}
-                  title={`Change ${short}'s item groups`}>
-                  <span className="opt-text">
-                    {r === "Oswin" ? "Oswin" : rangeLabel(r, suppliers)}
-                    <span className="grp-sub grp-prints">
-                      {empty ? "No items" : blocks.length > 1 ? printsAs(short, blocks) : "One table"}
-                    </span>
-                  </span>
-                  {blocks.length > 1 && <Pill tone="teal">{blocks.length} blocks</Pill>}
-                  <Pencil size={14} style={{ color: "var(--faint)", flexShrink: 0 }} />
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-      {open && <RangeGroupsModal range={open} short={rangeShort(open, suppliers)} empty={!!counts && !counts[open]}
-        saved={saved} categories={categories} m={m} onClose={() => setOpen(null)} />}
-    </Card>
-  );
-}
-
 /* ---------------- packaging by length (V-7.10.2) ----------------
 
    Every packaging type on the list above can carry a length: goods longer
@@ -757,12 +487,6 @@ function PackRuleCard({ types, rules, m }) {
 export default function AdditionalSettingsPanel() {
   const q = useOptions();
   const m = useOptionMutations();
-  const suppliers = useSuppliers().data;
-  const { categories, counts } = useCategories(suppliers);
-  /* Worked out against the suppliers on hand, not just read from the saved
-     settings, so a supplier added or removed shows here straight away. */
-  const sequence = useMemo(() => fullSequence(q.data?.item_sequence, suppliers), [q.data?.item_sequence, suppliers]);
-  const defaults = useMemo(() => fullSequence([], suppliers), [suppliers]);
   /* For the lists items pick from: how many items carry each entry. */
   const allItems = useItems().data;
   const itemCounts = useMemo(() => {
@@ -784,14 +508,13 @@ export default function AdditionalSettingsPanel() {
 
   return (
     <div className="opt-grid">
+      {/* Groups & order first: it decides how everything else reads. */}
+      <GroupsOrderCard />
       {LISTS.map((cfg) => (
         <ListCard key={cfg.key} cfg={cfg} values={o[cfg.key] || []}
           modes={MODE_LISTS.includes(cfg.key) ? (o.modes?.[cfg.key] || {}) : null}
           counts={cfg.itemField ? itemCounts[cfg.key] : null} />
       ))}
-      <SequenceCard sequence={sequence} defaults={defaults} suppliers={suppliers} counts={counts} m={m} />
-      <ItemGroupsCard saved={o.item_groups || DEFAULT_GROUPS} sequence={sequence} suppliers={suppliers}
-        categories={categories} counts={counts} m={m} />
       <PackRuleCard types={o.packaging_types || ["Cartons"]} rules={o.packaging_rules} m={m} />
       <BanksCard banks={o.banks || []} m={m} />
     </div>

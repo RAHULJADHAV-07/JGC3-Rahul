@@ -10,9 +10,11 @@ export const itemSections = (supOpts) => [
       { key: "oswin", label: "OSWIN code" }, { key: "gl", label: "GL code" },
       { key: "description", label: "Description", type: "textarea", span: 2 },
       { key: "barcode", label: "Bar code number" },
-      { key: "group", label: "Group", type: "group",
-        hint: 'Product family, e.g. PP Moulded or 25 MM (1") — the list is kept under Setup → Additional settings → Groups; + adds a new one.' },
       { key: "supplier_id", label: "Supplier", type: "select", options: supOpts },
+      { key: "product_group", label: "Group", type: "group",
+        hint: "What the item is — e.g. PP Moulded Fittings. The list — and the order the groups print in — is kept under Setup → Additional settings → Groups & order; + adds a new one. A new item starts in its supplier's. The papers list and print the item with its Group." },
+      { key: "group", label: "Size band",
+        hint: 'The band the supplier sheets file it under and the bore a pipe is sized by — e.g. 25 MM (1") or PP PIPES M/F THREADED. Optional.' },
     ],
   },
   {

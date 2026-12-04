@@ -23,7 +23,7 @@ export function purchaseSheet(ctx, rows) {
   const first = out.length + 1;
   const bandMerges = [];
   rows.forEach((r) => {
-    // A block of the range (Setup → Item groups) opens under its own heading.
+    // A group or sub-group (Setup → Groups & order) opens under its own heading.
     if (r.blockHead) { out.push(blockSheetRow(r.blockHead, 13, out.length + 1, bandMerges)); heights.push(15); }
     const line = out.length + 1;
     const it = r.it;

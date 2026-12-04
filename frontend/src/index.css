@@ -4381,6 +4381,196 @@ input[type="number"] {
   width: 22px;
   height: 22px;
 }
+/* Groups & order (V-7.12.3) — one row per group, read top to bottom as the
+   papers print; each opens its popup. */
+.go-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.go-legend b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 99px;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  font-size: 10.5px;
+}
+.go-arrow {
+  color: var(--faint);
+}
+.go-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.go-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px 10px 12px;
+}
+.go-row + .go-row {
+  border-top: 1px solid var(--border);
+}
+.go-row > .seq-n {
+  margin-top: 1px;
+}
+.go-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.go-open {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+.go-open:hover .go-title {
+  color: var(--teal-ink);
+}
+.go-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.go-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.go-step {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.go-step > svg {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+.go-step b {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.go-tools {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.go-tools .icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+/* The popup: name, sub-groups, suppliers, sort, and the order it prints in. */
+.go-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.go-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.go-sec h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.go-sec h4 svg {
+  color: var(--teal);
+}
+.go-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.go-part {
+  display: grid;
+  grid-template-columns: 22px minmax(140px, 1fr) minmax(180px, 1.6fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.go-part .input.bad {
+  border-color: var(--amber, #d97706);
+}
+.go-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+}
+.go-preview-tall {
+  max-height: 460px;
+}
+.go-preview li {
+  display: grid;
+  grid-template-columns: 40px minmax(90px, 130px) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px;
+}
+.go-preview li + li {
+  border-top: 1px solid var(--border);
+}
+.go-preview li.head {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  color: var(--teal-ink);
+  font-weight: 650;
+}
+.go-pos {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.go-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .go-part {
+    grid-template-columns: 22px 1fr auto;
+  }
+  .go-part .go-words {
+    grid-column: 2 / -1;
+  }
+}
 .bank-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));

@@ -48,6 +48,7 @@ const server = await createServer({
 const { docCtx, poCtx } = await server.ssrLoadModule("/src/lib/docCtx.js");
 const docs = await server.ssrLoadModule("/src/lib/docs.js");
 const C = await server.ssrLoadModule("/src/lib/docs/common.js");
+const SEQ = await server.ssrLoadModule("/src/lib/sequence.js");
 await (await server.ssrLoadModule("/src/lib/logo.js")).primeLogo();
 
 /* ---- the demo shipment ---------------------------------------------------- */
@@ -421,25 +422,37 @@ check("BL annexure (24)", "pieces by bore add up to the pipes invoiced", bores.r
 check("BL annexure (24)", "descriptions on one line", !bla.some((l) => l.includes("\n")));
 });
 
-// 6b · Oswin's PMF pipes print as a block of their own (Setup → Item groups)
-group("Item groups", () => {
+// 6b · Groups & order (V-7.12.3): group by group, sub-group by sub-group —
+//      Oswin's BST pipes, then its M/F pipes, then the fittings, the nylon and
+//      the boxes, each under its own heading
+group("Groups & order", () => {
+const G = "Groups & order";
 const gds = C.L(ctx).map((r) => r.it.gd);
 const at = (gd) => gds.indexOf(gd);
-check("Item groups", "PMF2524 follows every other Oswin line, ahead of Hansa",
+check(G, "PMF2524 follows every BST pipe, ahead of Hansa",
   at("PMF2524") > Math.max(at("PP1509"), at("90441600"), at("90446400"), at("90448820")) && at("PMF2524") < at("PET1512"), gds.join(", "));
+check(G, "the pipes, the PP fittings, the nylon, then the boxes",
+  at("PMF2524") < at("PET1512") && at("PET1512") < at("GRT15") && at("GRT15") < at("GD3"), gds.join(", "));
 const heads = C.L(ctx).filter((r) => r.blockHead).map((r) => r.blockHead);
-check("Item groups", "each block opens under its own heading", heads.join(" | ") === "Oswin | Oswin · PMF | Hansa — PP | Hansa — GRN", heads.join(" | "));
+const PIPES = "PP Extruded Pipes – BST, M/F";
+check(G, "each group and sub-group opens under its own heading", heads.join(" | ") === [`${PIPES} · BST`, `${PIPES} · M/F`, "PP Moulded Fittings",
+  "Nylon Moulded Fittings", "Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes · Corrugated Boxes"].join(" | "), heads.join(" | "));
 const t7 = text(html("7"));
-check("Item groups", "doc 7 rules a band in for the PMF block", /Oswin · PMF \d+-\d+ PO-C PMF2524/.test(t7));
-check("Item groups", "the order's purchase sheet heads the PMF block too", text(html("4")).includes("Oswin · PMF"));
-check("Item groups", "doc 6 gives the PMF pipes an annexure of their own",
-  C.supplierPoDocs(ctx).find((d) => d.supplierId === OSW)?.sheets.some((sh) => /PMF/.test(sh.name)));
+check(G, "doc 7 rules a band in for the M/F block", /· M\/F \d+-\d+ PO-C PMF2524/.test(t7), (t7.match(/.{60}PMF2524/) || [""])[0]);
+check(G, "the order's purchase sheet heads the M/F block too", text(html("4")).includes(`${PIPES} · M/F`));
+const osw6 = C.supplierPoDocs(ctx).find((d) => d.supplierId === OSW)?.sheets.map((sh) => sh.name) || [];
+check(G, "doc 6 gives the M/F pipes an annexure of their own", osw6.some((n) => /M F/.test(n)) && osw6.some((n) => /BST/.test(n)), osw6.join(" / "));
 const one = JSON.parse(JSON.stringify(D));
 one.invoices[1].lines = one.invoices[1].lines.filter((l) => l.item_id === "i-pp1509" || l.item_id === "i-90441600");
-check("Item groups", "a paper that is all one block prints no headings", C.L(ctxOf(one)).every((r) => !r.blockHead));
+check(G, "a paper that is all one block prints no headings", C.L(ctxOf(one)).every((r) => !r.blockHead));
+const flat = SEQ.defaultLayout(D.suppliers).map((g) => (g.name === PIPES ? { ...g, parts: [] } : g));
 const merged = docCtx({ invoice: D.invoices[1], items: D.items, buyers: D.buyers, suppliers: D.suppliers, poLines: D.poLines,
-  transports: D.transports, invoices: D.invoices, groups: { Oswin: [] } });
-check("Item groups", "with the group removed, PMF sorts back in by bore", C.L(merged).filter((r) => r.blockHead).every((r) => !r.blockHead.includes("PMF")));
+  transports: D.transports, invoices: D.invoices, layout: flat });
+check(G, "with the sub-groups removed, M/F sorts back in by bore", C.L(merged).filter((r) => r.blockHead).every((r) => !r.blockHead.endsWith("· M/F"))
+  && C.L(merged).map((r) => r.it.gd).indexOf("PMF2524") < C.L(merged).map((r) => r.it.gd).indexOf("90446400"));
+const kiranFirst = SEQ.defaultLayout(D.suppliers).map((g) => (g.name === "PP Moulded Fittings" ? { ...g, sort: "size" } : g));
+check(G, "a layout handed in is the one the papers follow", C.L(docCtx({ invoice: D.invoices[1], items: D.items, buyers: D.buyers, suppliers: D.suppliers,
+  poLines: D.poLines, transports: D.transports, invoices: D.invoices, layout: kiranFirst })).length === C.L(ctx).length);
 });
 
 // 6c · carton serials, once allotted, stay with their line

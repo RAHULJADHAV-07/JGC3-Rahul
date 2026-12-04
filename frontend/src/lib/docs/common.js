@@ -17,6 +17,7 @@ import { calibriLines, calibriRunLines } from "../calibri.js";
 import { boreMm } from "../sequence.js";
 import { shipMode, flightLegs } from "../modes.js";
 import { cleanPack, fromOrders, packKind } from "../packaging.js";
+import { groupFamily } from "../productGroups.js";
 import { roundGross, roundsGross } from "../weights.js";
 
 // The supplier order prints on the letterhead, so the mark is fetched up front.
@@ -253,9 +254,9 @@ export function orderRefOf(ctx) { return ctx.po || ctx.buyer.orderNo || "—"; }
    order the invoice numbered them — before anything is narrowed or re-sorted,
    so a line keeps its real carton numbers whichever way it is listed. Then:
    with a supplier chosen (ctx.supplierId) only that supplier's lines are
-   kept, and the list is put in the item sequence (ctx.cmpItems — Oswin by
-   bore, then VP-PP, Hansa-PP, Hansa-GRN, VP-GRN). An invoice raised in that
-   sequence comes out unchanged; an older one is listed in it with each line's
+   kept, and the list is put in the item order (ctx.cmpItems — Setup →
+   Additional settings → Groups & order). An invoice raised in that
+   order comes out unchanged; an older one is listed in it with each line's
    cartons as they were printed. */
 export function L(ctx) {
   const rows = invoiceLines(ctx);
@@ -269,8 +270,8 @@ export function L(ctx) {
    totals to the round figure the papers state. */
 export const grossAdjF = (a) => (a ? `${a > 0 ? "+" : "-"}${Math.abs(Math.round(a * 1000) / 1000)}` : "");
 
-/* Each row told which block of its range it sits in (Setup → Item groups —
-   Oswin's PMF pipes, by default), and the first row of every block given the
+/* Each row told which block — group and sub-group, Setup → Additional
+   settings → Groups & order — it sits in, and the first row of every block given the
    heading it opens: `blockHead`. A list that is all one block gets no
    headings, so it prints exactly as it always did. */
 export function withBlocks(ctx, rows) {
@@ -283,7 +284,7 @@ export function withBlocks(ctx, rows) {
 
 /* The supplier sheets (7, 8, 9) rule a band in above a row where the size
    group changes — and where a block of the range opens (withBlocks), which
-   then heads the band with its own name ("Oswin · PMF"). Returns the band's
+   then heads the band with its own name ("… · M/F"). Returns the band's
    label for a row, or null when the row carries straight on. `firstBand` is
    the group the sheet's own header already names. */
 export function bandOpener(rows, firstBand) {
@@ -840,8 +841,9 @@ export const RANGES = [
   { key: "grn", head: "NYLON MOULDED FITTINGS", tab: "GRN", tabColor: "FFFFFF00", scale: 88, is: (r) => r.it.stickerRule === "grn" },
 ];
 
-/* A range split into blocks by Setup → Item groups (Oswin's PMF pipes, by
-   default) gets an annexure per block, each headed with the block's name. */
+/* A range whose goods fall in more than one group or sub-group (Setup →
+   Additional settings → Groups & order — Oswin's BST and M/F pipes and its
+   hydro tubes, say) gets an annexure per block, each headed with its name. */
 export const rangesOf = (arr) => RANGES.flatMap((g) => {
   const rows = arr.filter(g.is);
   if (!rows.length) return [];
@@ -854,8 +856,11 @@ export const rangesOf = (arr) => RANGES.flatMap((g) => {
   });
   if (parts.length < 2) return [{ ...g, rows }];
   const used = new Set();
+  const groupsIn = new Set(parts.map((p) => p.block?.group || ""));
   return parts.map((p) => {
-    const name = p.block?.rest ? p.block.name : (p.block?.name || p.block?.label || "");
+    // A sub-group by its own name; a group's "everything else" by the group's
+    // when the range spans more than one group.
+    const name = p.block?.name || (groupsIn.size > 1 ? p.block?.group || "" : "");
     // A sheet tab: 31 characters at most, none of []:*?/\, never repeated.
     let tab = (name ? `${g.tab} ${name}` : g.tab).replace(/[[\]:*?/\\]/g, " ").slice(0, 31).trim();
     while (used.has(tab)) tab = `${tab.slice(0, 28)} ${used.size}`;
@@ -1438,9 +1443,15 @@ export const ewAddr = (addr) => {
 /* What the consignment is called on the bill — every range of the factory's
    that is on it, not only the commonest (V-7.10.1): Hansa sending both its PP
    and its nylon groups is "PP & NYLON MOULDED FITTINGS". A line's range comes
-   off its block (Setup → Item groups), else its sticker rule. */
+   off its Group (Groups & order), else its range, else its sticker rule. */
 export const ewGoods = (arr) => {
   const kind = (x) => {
+    // The item's Group says it first (V-7.12.3); the labels / boxes / tapes
+    // group goes as its supplier's range, as before.
+    const fam = groupFamily(x.it?.productGroup);
+    if (fam === "pipe") return "pipe";
+    if (fam === "grn") return "grn";
+    if (fam === "ppm") return "pp";
     const range = String(x.block?.range || "").toLowerCase();
     if (range === "oswin" || x.it.stickerRule === "oswin") return "pipe";
     if (range ? /-grn$/.test(range) : x.it.stickerRule === "grn") return "grn";
@@ -1751,7 +1762,7 @@ export const LETTER_DATE = (s) => (s ? new Date(s).toLocaleDateString("en-US", {
 
 /* The marking table (V-7.10.3), in place of the one marking line of 7.10.1:
    a row for each group of this supplier's goods as its Packing (doc 7) numbers
-   them — the group's name from Setup → Item groups, its packages, and the mark
+   them — the sub-group's name from Groups & order, its packages, and the mark
    with its carton numbers, runs that follow on merged into one — then the
    total. Nothing of the rest of the shipment: the factory marks only its own
    boxes.
@@ -1775,7 +1786,9 @@ export function despatchTable(ctx, arr) {
   arr.forEach((r) => {
     const key = r.block?.key || "";
     let g = groups.find((x) => x.key === key);
-    if (!g) groups.push(g = { key, rows: [], name: String(r.block?.name || "").trim() });
+    // A sub-group by its name (M/F, Corrugated Boxes); a group's "everything
+    // else" — Oswin's BST pipes too — by the kind of goods it is.
+    if (!g) groups.push(g = { key, rows: [], name: r.block?.rest ? "" : String(r.block?.name || "").trim() });
     g.rows.push(r);
   });
   const rows = groups.map((g) => {
@@ -2653,6 +2666,17 @@ export const PROFORMA_FAMILIES = [
 export function familyOf(it) {
   const g = String(it.group || "").trim().toLowerCase();
   const code = String(it.code || it.gd || "").toUpperCase();
+  /* The item's Group (Setup → Items → Group, V-7.12.2) speaks first: moved to
+     another Group, an item prints in that Group's table. A pipe is MxF when its
+     size band says M/F (or, with no size band, its description: "M X F"), MxM
+     otherwise. A Group whose name says none of these leaves it to the size
+     band, as before. */
+  const pg = groupFamily(it.productGroup);
+  if (pg === "box" || pg === "grn" || pg === "ppm") return pg;
+  if (pg === "pipe") {
+    const mf = g ? g.includes("m/f") || g.includes("mxf") : /\bM\s*[X/]\s*F\b/i.test(String(it.description || ""));
+    return mf ? "mxf" : "mxm";
+  }
   if (g.includes("corrugated") || g.includes("carton") || /^GD\d/.test(code)) return "box";
   if ((it.stickerRule || "pp") === "grn" || g.includes("grn") || g.includes("nylon")) return "grn";
   if (g.includes("m/f") || g.includes("mxf")) return "mxf";
@@ -5609,8 +5633,15 @@ export function cwd34(ctx) {
    tab is the PP one less its CODE and LENGTH columns, typed plainer — codes
    in black, the bar code held as a number, rows at Excel's own height — and
    set landscape on a smaller scale. Which range a line is in comes off its
-   block (Setup → Item groups: "Hansa-GRN", "VP-GRN"), else its sticker rule. */
-export const isGrnRow = (r) => (r.block?.range ? /-GRN$/i.test(r.block.range) : RANGES[1].is(r));
+   item's Group (Nylon Moulded Fittings), else its range ("Hansa-GRN",
+   "VP-GRN"), else its sticker rule. */
+export const isGrnRow = (r) => {
+  // The item's Group decides first (V-7.12.3): Nylon Moulded Fittings is the
+  // GRN tab, any other group is not.
+  const fam = groupFamily(r.it?.productGroup);
+  if (fam) return fam === "grn";
+  return r.block?.range ? /-GRN$/i.test(r.block.range) : RANGES[1].is(r);
+};
 
 /** An order's lines as [{ key: "pp" | "grn", rows }], each with its own block
  *  headings, the empty range left out. */

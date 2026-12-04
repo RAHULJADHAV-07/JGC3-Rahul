@@ -90,17 +90,17 @@ export default function NewOrderDrawer({ onClose }) {
      order's documents will print it. */
   const items = useItems().data || [];
   const optsData = useOptions().data;
-  const itemGroups = optsData?.item_groups;
+  const layout = optsData?.group_layout;
   const itemById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
   const rows = useMemo(() => {
     // Nothing typed is nothing to show — not the last answer held over.
     const list = chosen.length ? derived.data?.rows || [] : [];
     const byId = Object.fromEntries(items.map((i) => [i.id, i]));
     const heads = blockHeads(list, blockOf({
-      suppliers, groups: itemGroups, getItem: (r) => byId[r.item_id] || r, supplierOf: (r) => r.supplier_id,
+      suppliers, layout, getItem: (r) => byId[r.item_id] || r, supplierOf: (r) => r.supplier_id,
     }));
     return list.map((r, i) => ({ ...r, head: heads[i] }));
-  }, [derived.data, chosen.length, items, suppliers, itemGroups]);
+  }, [derived.data, chosen.length, items, suppliers, layout]);
 
   const save = () => {
     if (!po || !chosen.length) return;

@@ -37,7 +37,7 @@ const COLS = (supCode) => ({
     render: (it) => (
       <span>
         <span style={{ color: "var(--ink)", fontWeight: 600, whiteSpace: "pre-line" }}>{it.description}</span>
-        <div style={{ color: "var(--faint)", fontSize: 11 }}>{it.group}</div>
+        <div style={{ color: "var(--faint)", fontSize: 11 }}>{[it.product_group, it.group].filter(Boolean).join(" · ")}</div>
       </span>
     ),
   },
@@ -183,7 +183,8 @@ const EXPORT_BY_KEY = (supCode) => ({
   gl: [{ h: "GL", key: "gl", f: (r) => r.gl }],
   description: [
     { h: "Description", key: "description", f: (r) => r.description, w: 34 },
-    { h: "Group", key: "group", f: (r) => r.group },
+    { h: "Group", key: "productGroup", f: (r) => r.product_group },
+    { h: "Size band", key: "group", f: (r) => r.group },
   ],
   supplier: [{ h: "Supplier", key: "supplier", f: (r) => supCode(r.supplier_id) }],
   size: [{ h: "Size mm", key: "size", f: (r) => r.size }],
@@ -271,7 +272,7 @@ function ItemPicker({ suppliers, onPick, onClose }) {
                 <Mono>{it.gd || it.code}</Mono>
                 <span className="grow" style={{ minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 12.5, color: "var(--ink)", fontWeight: 600, whiteSpace: "pre-line" }}>{it.description || "untitled"}</span>
-                  <span style={{ display: "block", fontSize: 11, color: "var(--faint)" }}>{it.code} · {it.packing} / box{it.group ? ` · ${it.group}` : ""}</span>
+                  <span style={{ display: "block", fontSize: 11, color: "var(--faint)" }}>{it.code} · {it.packing} / box{it.product_group ? ` · ${it.product_group}` : ""}</span>
                 </span>
                 <Pill>{supCode(it.supplier_id)}</Pill>
                 <Pencil size={14} style={{ color: "var(--faint)" }} />
@@ -404,9 +405,9 @@ export default function ItemsPanel() {
             <option value="">All suppliers ({total} items)</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
           </Select>
-          <Select style={{ width: 190 }} value={group} onChange={(e) => setGroup(e.target.value)}>
+          <Select style={{ width: 230 }} value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
             <option value="">All groups</option>
-            {groups.map((g) => <option key={g.group} value={g.group}>{g.group || "—"} ({g.count})</option>)}
+            {groups.filter((g) => g.group).map((g) => <option key={g.group} value={g.group}>{g.group} ({g.count})</option>)}
           </Select>
         </div>
       </div>

@@ -227,7 +227,17 @@ class Item(Base):
     unit_value = Column(Float, default=0.0)
     fob_mode = Column(String, default="100")        # piece | 100 | custom
     unit_fob100 = Column(Float, default=0.0)
+    # The size band the client's workbook files it under — 25 MM (1"), PP
+    # PIPES M/F THREADED, GRN Range … The papers still read it: it heads the
+    # bands on the supplier sheets and gives a pipe its bore and its thread.
+    # Setup → Items shows it as "Size band" since V-7.12.2.
     group = Column(String, default="")
+    # The item's Group (V-7.12.2) — one of Setup → Additional settings →
+    # Groups: PP Extruded Pipes – BST, M/F, Hydro Tubes (PFH), PP Moulded
+    # Fittings, Nylon Moulded Fittings, Printed Paper Labels, Corrugated Boxes,
+    # Self Adhesive Tapes. It decides which table an item prints in on the
+    # papers. migrate.py gave every item its supplier's once.
+    product_group = Column(String, default="")
     source_sheet = Column(String, default="")     # provenance in Masters.xlsx
     supplier_id = Column(String, ForeignKey("suppliers.id"), nullable=True)
     # What the item travels in — one of Setup → Additional settings →

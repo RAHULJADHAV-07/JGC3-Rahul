@@ -21,6 +21,8 @@
    The item argument may be an API item (packaging_type) or a document item
    (packagingType); both carry `length` as typed in the master ("1800"). */
 
+import { groupFamily } from "./productGroups.js";
+
 export const DEFAULT_TYPE = "Cartons";
 export const isBundleName = (t) => /bundle|bdl/i.test(String(t || ""));
 /* The papers' two kinds, from a type's name. */
@@ -67,8 +69,11 @@ export function itemPack(item, rules) {
   return rulePack(item, rules) || ownPack(item);
 }
 
-/* The corrugated boxes — the same test docs/common.js familyOf makes. */
+/* The corrugated boxes — the same test docs/common.js familyOf makes: the
+   item's Group first (V-7.12.2), else its size band and code. */
 export function isBoxItem(item) {
+  const fam = groupFamily(item?.product_group ?? item?.productGroup);
+  if (fam) return fam === "box";
   const g = String(item?.group || "").trim().toLowerCase();
   const code = String(item?.code || item?.gd || "").toUpperCase();
   return g.includes("corrugated") || g.includes("carton") || /^GD\d/.test(code);

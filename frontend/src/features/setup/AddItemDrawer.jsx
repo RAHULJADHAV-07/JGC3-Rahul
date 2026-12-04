@@ -1,17 +1,19 @@
 import { useMemo, useState } from "react";
 import { Layers, Check } from "lucide-react";
 import { Btn, Field, Input, Select, Drawer, Step } from "../../components/ui/index.jsx";
-import { useSuppliers, useCreateItem } from "../../api/hooks.js";
+import { useSuppliers, useCreateItem, useItems } from "../../api/hooks.js";
 import { useToast } from "../../providers/ToastProvider.jsx";
 import { EMPTY_ITEM } from "../../lib/constants.js";
 import { itemSections, ITEM_NUM, standardBoxes } from "./itemFields.js";
 import PackagingSelect, { GroupSelect } from "./PackagingSelect.jsx";
 import { num } from "../../lib/format.js";
+import { supplierGroup } from "../../lib/productGroups.js";
 
 /* Add an item, as a guided sheet — enter it once and every document
    downstream reads from here. */
 export default function AddItemDrawer({ onClose }) {
   const suppliers = useSuppliers().data || [];
+  const allItems = useItems().data;
   const create = useCreateItem();
   const toast = useToast();
   const [f, setF] = useState({ ...EMPTY_ITEM });
@@ -24,6 +26,12 @@ export default function AddItemDrawer({ onClose }) {
       const now = standardBoxes(suppliers.find((x) => x.id === v));
       const cur = p.boxes_per_container;
       if (cur === "" || cur == null || Number(cur) === 0 || (was && Number(cur) === was)) next.boxes_per_container = now ?? "";
+      /* …and its Group with the supplier's (V-7.12.2) — unless one has been
+         picked other than the last supplier's. */
+      const before = supplierGroup(suppliers.find((x) => x.id === p.supplier_id), allItems, p);
+      if (!p.product_group || p.product_group === before) {
+        next.product_group = supplierGroup(suppliers.find((x) => x.id === v), allItems, p) || "";
+      }
     }
     return next;
   });

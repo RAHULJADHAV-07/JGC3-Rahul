@@ -58,8 +58,7 @@ export default function RecordPackingDrawer({ onClose }) {
   const custom = allocation === "custom";
   const items = useItems().data || [];
   const opts = useOptions().data;
-  const sequence = opts?.item_sequence;
-  const itemGroups = opts?.item_groups;
+  const layout = opts?.group_layout;
   const itemById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
   const buyer = buyers.find((b) => b.id === buyerId);
   const [boxesBy, setBoxesBy] = useState({});
@@ -182,8 +181,8 @@ export default function RecordPackingDrawer({ onClose }) {
      narrowing the search or the supplier filter must never make a line you
      have already typed disappear from what you are about to invoice.
 
-     It is in the item sequence (Oswin by bore, then VP-PP, Hansa-PP,
-     Hansa-GRN, VP-GRN — Setup → Additional settings), which is the order the
+     It is in the item order (Setup → Additional settings → Groups & order:
+     group, sub-group, supplier, then size or code), which is the order the
      invoice numbers its cartons in: the serial ranges below are the ones the
      invoice will carry. */
   const rows = useMemo(() => {
@@ -199,7 +198,7 @@ export default function RecordPackingDrawer({ onClose }) {
       }
     }));
     const opt = {
-      suppliers, sequence, groups: itemGroups,
+      suppliers, layout,
       getItem: (r) => itemById[r.item_id] || { gd: r.gd, supplier_id: r.supplier_id },
       supplierOf: (r) => r.supplier_id,
     };
@@ -212,7 +211,7 @@ export default function RecordPackingDrawer({ onClose }) {
       const from = sr; sr += r.boxes;
       return { ...r, range: `${from}–${sr - 1}`, head: heads[i] };
     });
-  }, [allGroups, boxesBy, suppliers, sequence, itemGroups, itemById, serialStart]);
+  }, [allGroups, boxesBy, suppliers, layout, itemById, serialStart]);
 
   const totalBoxes = rows.reduce((s, r) => s + r.boxes, 0);
   const totalVol = rows.reduce((s, r) => s + r.volume, 0);
@@ -321,7 +320,7 @@ export default function RecordPackingDrawer({ onClose }) {
             <Field label="RBI rate ₹/$" hint="The Reserve Bank reference rate on the packing date — captured here, not at order entry.">
               <NumberInput className="rate" decimal value={rbi} onChange={setRbi} placeholder="e.g. 87.25" />
             </Field>
-            <Field label="Serial (carton) start" hint="The first carton number. Each line takes the next block of numbers in the supplier sequence (Setup → Additional settings), so ranges never overlap. Once allotted, a line keeps its numbers: removing an item later leaves its numbers unused instead of shifting the rest.">
+            <Field label="Serial (carton) start" hint="The first carton number. Each line takes the next block of numbers in the item order (Setup → Additional settings → Groups & order), so ranges never overlap. Once allotted, a line keeps its numbers: removing an item later leaves its numbers unused instead of shifting the rest.">
               <NumberInput value={serialStart} onChange={setSerialStart} placeholder="e.g. 2001" />
             </Field>
           </div>

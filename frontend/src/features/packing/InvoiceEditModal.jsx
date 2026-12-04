@@ -69,8 +69,7 @@ export default function InvoiceEditModal({ inv, onClose }) {
   const byId = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
   const supCode = (id) => suppliers.find((s) => s.id === id)?.code || "—";
   const opts = useOptions().data;
-  const sequence = opts?.item_sequence;
-  const itemGroups = opts?.item_groups;
+  const layout = opts?.group_layout;
   const setPack = (key, v) => setLines((p) => p.map((l) => (l.key === key ? { ...l, packaging: v } : l)));
 
   /* Changing a line's boxes undoes any split typed for the old figure; the
@@ -86,7 +85,7 @@ export default function InvoiceEditModal({ inv, onClose }) {
      that comes after it. The lines already there keep their order, so the
      cartons already numbered on this invoice do not move. */
   const add = (picked) => {
-    const cmp = bySequence({ suppliers, sequence, groups: itemGroups, getItem: (l) => byId[l.item_id] || {}, supplierOf: (l) => l.supplier_id });
+    const cmp = bySequence({ suppliers, layout, getItem: (l) => byId[l.item_id] || {}, supplierOf: (l) => l.supplier_id });
     setLines((p) => picked.reduce((list, { variant, qty }, i) => {
       const line = {
         key: `new:${variant.item_id}:${Date.now()}:${i}`, item_id: variant.item_id,
@@ -158,9 +157,9 @@ export default function InvoiceEditModal({ inv, onClose }) {
      and still print out of step. The table shows them in that order too. */
   const shown = useMemo(() => {
     if (!renumber) return lines;
-    const cmp = bySequence({ suppliers, sequence, groups: itemGroups, getItem: (l) => byId[l.item_id] || {}, supplierOf: (l) => l.supplier_id });
+    const cmp = bySequence({ suppliers, layout, getItem: (l) => byId[l.item_id] || {}, supplierOf: (l) => l.supplier_id });
     return lines.map((l, i) => [l, i]).sort((a, b) => cmp(a[0], b[0]) || a[1] - b[1]).map(([l]) => l);
-  }, [renumber, lines, suppliers, sequence, itemGroups, byId]);
+  }, [renumber, lines, suppliers, layout, byId]);
 
   /* What the save will number each line — kept numbers for the lines already
      on the invoice, the next free ones for a line added here. */

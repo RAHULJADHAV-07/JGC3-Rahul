@@ -238,6 +238,33 @@ gross is brought to the nearest 100 kg over the five heaviest lines
 The exporter's PAN, GSTIN, IEC, LUT, RCMC and MSME numbers live under Setup →
 Statutory details (`settings` key `statutory`) and every paper reads them.
 
+**Item Groups (V-7.12.2).** An item's Group (`items.product_group`) is picked
+from the Groups list (`settings` key `product_groups`):
+PP Extruded Pipes – BST, M/F; Hydro Tubes (PFH); PP Moulded Fittings; Nylon
+Moulded Fittings; Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes —
+editable, renames follow onto the items. A new item, and once every item on file
+(`migrate.py`), takes its supplier's (`calc.default_product_group`, mirrored in
+`frontend/src/lib/productGroups.js`). The papers print an item in its Group's
+table (`docs/common.js familyOf`); the workbook's old size band stays on the item
+as `group` ("Size band") and still bands and sizes the pipes on the supplier
+sheets. Suppliers' Reports → Packing prints PACKED IN (BUNDLE / CARTON) per line
+and the cartons / bundles split under the total.
+
+**Groups & order (V-7.12.3).** Setup → Additional settings → Groups & order is
+the one board for what the goods are and the order every list, report and paper
+reads them in — it replaced the Groups list, the supplier sequence and the item
+groups split inside each range. Read top to bottom: the groups in order; inside
+a group its sub-groups (an item goes in the first whose words its code, GD code,
+size band or description holds — Oswin's BST pipes, then PMF / M X F); then its
+suppliers in the order set for the group; then by size & length or A → Z by
+code. Kept beside the names in the `product_groups` settings row
+(`{"values": [...], "layout": {name: {sort, suppliers, parts}}}`), served as
+`group_layout` in `/api/options` and saved whole with PUT
+`/api/options/group-layout`. `calc.item_rank` sorts the API's lists and numbers
+the cartons by it; `frontend/src/lib/sequence.js` mirrors it for the papers. An
+item with no Group yet sits where its supplier's default puts it. The old
+`item_sequence` / `item_groups` settings rows are no longer read.
+
 Tables: `users`, `suppliers`, `buyers`, `items`, `transports`, `po_lines`,
 `invoices`, `invoice_lines`, `costing_lines`, `price_versions`,
 `price_revisions`, `price_margins`, `settings`.

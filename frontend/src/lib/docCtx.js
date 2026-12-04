@@ -1,4 +1,4 @@
-import { cmpKey, itemBlock, itemRank } from "./sequence.js";
+import { cmpKey, defaultLayout, itemBlock, itemRank } from "./sequence.js";
 import { DOC_BLANKABLE } from "./columnPrefs.js";
 import { cleanPack, itemPack, packKind } from "./packaging.js";
 
@@ -29,6 +29,8 @@ export const docItem = (i, hidden, packRule) => {
     uom: i.uom, valueMode: i.value_mode, unitValue: i.unit_value,
     fobMode: i.fob_mode, unitFob100: i.unit_fob100,
     group: i.group, supplierId: i.supplier_id,
+    // Setup → Items → Group (V-7.12.2): which table the papers print it in.
+    productGroup: i.product_group || "",
     sourceSheet: i.source_sheet, packagingType: i.packaging_type || "Cartons",
     /* The packaging type the item goes in — Setup → Additional settings →
        Packaging by length, else its own (lib/packaging.js, V-7.10.2) — and
@@ -40,24 +42,27 @@ export const docItem = (i, hidden, packRule) => {
   };
 };
 
-/* The item sequence as a comparator over document items — what L() and
-   orderAgg() list rows in (Oswin by bore, then VP-PP, Hansa-PP, Hansa-GRN,
-   VP-GRN; Setup → Additional settings may reorder it). */
-export function itemComparator(suppliers = [], sequence, groups) {
+/* The item order as a comparator over document items — what L() and
+   orderAgg() list rows in: Setup → Additional settings → Groups & order
+   (group, sub-group, supplier, then size or code). `layout` is the API's
+   `group_layout`; without one, the standard order. */
+export function itemComparator(suppliers = [], layout) {
   const supOf = Object.fromEntries((suppliers || []).map((s) => [s.id, s]));
+  const board = layout || defaultLayout(suppliers);
   const keys = new Map();
   const keyOf = (it) => {
-    if (!keys.has(it)) keys.set(it, itemRank(it, supOf[it?.supplierId] || "", sequence, groups || undefined));
+    if (!keys.has(it)) keys.set(it, itemRank(it, supOf[it?.supplierId] || "", board));
     return keys.get(it);
   };
   return (a, b) => cmpKey(keyOf(a), keyOf(b));
 }
 
-/* Which block of its range a document item sits in (Setup → Item groups) —
-   what L() and orderAgg() head their rows with. */
-export function itemBlocker(suppliers = [], groups) {
+/* Which group and sub-group a document item sits in (Groups & order) — what
+   L() and orderAgg() head their rows with. */
+export function itemBlocker(suppliers = [], layout) {
   const supOf = Object.fromEntries((suppliers || []).map((s) => [s.id, s]));
-  return (it) => itemBlock(it || {}, supOf[it?.supplierId] || "", groups || undefined);
+  const board = layout || defaultLayout(suppliers);
+  return (it) => itemBlock(it || {}, supOf[it?.supplierId] || "", board);
 }
 
 export const docBuyer = (b) => (b ? {
@@ -161,14 +166,14 @@ export const docOrderLines = (poLines, itemsById) =>
 /* Assemble everything one document needs.
 
    `supplierId` narrows every paper to one supplier's goods (the Documents
-   page's supplier filter); `sequence` is the item order the rows are listed
-   in and `groups` the blocks a range is split into (Setup → Item groups);
+   page's supplier filter); `layout` is the item order the rows are listed
+   in and headed by (Setup → Additional settings → Groups & order);
    `hidden` the item fields Setup → Items has unticked; `colRules` the
    columns Setup → Document columns hides or deletes, per document
    (lib/docColumns.js rulesByDoc). */
 export function docCtx({
   invoice, items = [], buyers = [], suppliers = [], poLines = [], transports = [], invoices = [],
-  supplierId = "", sequence, groups, hidden, colRules, packRule, statutory,
+  supplierId = "", layout, hidden, colRules, packRule, statutory,
 }) {
   const docItems = items.map((i) => docItem(i, hidden, packRule));
   const byId = Object.fromEntries(docItems.map((i) => [i.id, i]));
@@ -180,8 +185,8 @@ export function docCtx({
     inv, buyer, items: docItems,
     supplierId: supplierId || "",
     colRules: colRules || {},
-    cmpItems: itemComparator(suppliers, sequence, groups),
-    blockOf: itemBlocker(suppliers, groups),
+    cmpItems: itemComparator(suppliers, layout),
+    blockOf: itemBlocker(suppliers, layout),
     buyerMaster: supplierId ? lines.filter((r) => r.item.supplierId === supplierId) : lines,
     invoices: invoices.map(docInvoice),
     SUPPLIERS: sups,
@@ -203,7 +208,7 @@ export function docCtx({
    that number as the order reference. */
 export function poCtx({
   po, items = [], buyers = [], suppliers = [], poLines = [], transports = [],
-  supplierId = "", sequence, groups, hidden, colRules, supplierRefs = [], packRule, statutory,
+  supplierId = "", layout, hidden, colRules, supplierRefs = [], packRule, statutory,
 }) {
   const docItems = items.map((i) => docItem(i, hidden, packRule));
   const byId = Object.fromEntries(docItems.map((i) => [i.id, i]));
@@ -223,8 +228,8 @@ export function poCtx({
     po,
     supplierId: supplierId || "",
     colRules: colRules || {},
-    cmpItems: itemComparator(suppliers, sequence, groups),
-    blockOf: itemBlocker(suppliers, groups),
+    cmpItems: itemComparator(suppliers, layout),
+    blockOf: itemBlocker(suppliers, layout),
     inv: {
       id: `po-${po}`, invoiceNo: "", date: date || new Date().toISOString().slice(0, 10),
       buyerId, rbi, serialStart: 1,

@@ -99,8 +99,8 @@ def _freeze_prices(db: Session, lines, keep=None, exclude_invoice_id=None) -> li
 
 
 def _in_sequence(db: Session, lines) -> list:
-    """The lines of a new invoice in the item sequence (Oswin by bore, then
-    VP-PP, Hansa-PP, Hansa-GRN, VP-GRN …), which is the order its cartons are
+    """The lines of a new invoice in the item order (Setup → Additional
+    settings → Groups & order), which is the order its cartons are
     numbered in — so the serial ranges climb down the paperwork in the same
     order every list in the app is read in. Items the master no longer has
     keep their place at the end; the price freeze reports them."""

@@ -27,8 +27,9 @@ def all_options(db: Session = Depends(get_db)):
     """Every list in one call — what the forms load once and keep."""
     out = {key: options.get_list(db, key) for key in options.LISTS}
     out["banks"] = options.get_banks(db)
-    out["item_sequence"] = options.get_sequence(db)
-    out["item_groups"] = options.get_groups(db)
+    # Setup → Additional settings → Groups & order (V-7.12.3): the order every
+    # list and paper reads items in — the browser sorts the papers with it.
+    out["group_layout"] = options.get_layout(db)
     out["packaging_rules"] = options.get_pack_rules(db)
     out["supplier_commission"] = options.get_commission(db)
     # Setup → Statutory details (V-7.12.0): what the papers print for the exporter.
@@ -183,18 +184,38 @@ def save_doc_columns(rules: list[dict] = Body([], embed=True), db: Session = Dep
     return options.save_doc_columns(db, rules)
 
 
-# ---------- the item sequence ----------
+# ---------- Groups & order (V-7.12.3) ----------
 
-@router.put("/item-sequence", dependencies=[Depends(_write_items)])
-def save_item_sequence(body: ListBody, db: Session = Depends(get_db)):
-    return {"values": options.save_sequence(db, body.values)}
+class LayoutPart(BaseModel):
+    id: str = ""
+    name: str = ""
+    rest: bool = False
+    words: list[str] = []
 
 
-# ---------- the item groups ----------
+class LayoutGroup(BaseModel):
+    name: str
+    # Its name before this save, when it is being renamed — the items in it follow.
+    was: str = ""
+    sort: str = "code"
+    suppliers: list[str] = []
+    parts: list[LayoutPart] = []
 
-@router.put("/item-groups", dependencies=[Depends(_write_items)])
-def save_item_groups(ranges: dict = Body({}, embed=True), db: Session = Depends(get_db)):
-    return {"ranges": options.save_groups(db, ranges)}
+
+class LayoutBody(BaseModel):
+    groups: list[LayoutGroup]
+    # {removed group: the group its items move to}
+    moves: dict[str, str] = {}
+
+
+@router.put("/group-layout", dependencies=[Depends(_write_items)])
+def save_group_layout(body: LayoutBody, db: Session = Depends(get_db)):
+    """The whole Groups & order board, as it should stand: the groups in print
+    order, each with its sub-groups, its suppliers' order and its sort."""
+    if len(body.groups) > options.MAX_ENTRIES:
+        raise HTTPException(400, f"At most {options.MAX_ENTRIES} groups")
+    groups = [g.model_dump() for g in body.groups]
+    return {"groups": options.save_layout(db, groups, body.moves)}
 
 
 # ---------- packaging by length (V-7.10.2) ----------

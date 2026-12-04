@@ -224,6 +224,8 @@ before writing, so the log is evidence rather than another place secrets live.
 | Price list | `/api/prices/costing/{buyer}` (per item: what a piece is costed from), `/unified/{buyer}` (purchase price, final FOB and margin in one save), `/supplier`, `/buyer/{id}`, `/reach`, `/history/{item}`, `/revisions` |
 | Supplier commission | kept on the supplier since V-7.12.0 (`commission_pct`, with `cartons` Yes/No) — `/api/suppliers`; `/api/options/commission` still reads and writes the same figures |
 | Statutory details | `/api/options/statutory` (PUT `{values: {pan, gstin, gstin_since, iec, lut_no, lut_date, rcmc_no, rcmc_date, msme_no}}`; read with `/api/options` as `statutory`) |
+| Item Groups | `/api/options/list/product_groups` (PUT `{values, renames}`; read with `/api/options` as `product_groups`) — an item's `product_group`; `/api/items/groups` counts items per Group and `/api/items?group=` filters by it (V-7.12.2) |
+| Groups & order | PUT `/api/options/group-layout` `{groups: [{name, was, sort: "size"\|"code", suppliers: [ids], parts: [{id, name, rest, words}]}], moves: {removed: target}}` — the whole board, in print order; read with `/api/options` as `group_layout`. Sorts every item list and numbers cartons (`calc.item_rank`) (V-7.12.3) |
 
 ## Tests
 

@@ -9,7 +9,7 @@ import { useOptions, useSaveList } from "../../api/hooks.js";
    taken off the list still shows, so opening the form never changes it.
 
    `listKey` "packaging_types" (Type of packaging, never blank, Cartons by
-   default) or "groups" (Group, may be left blank). */
+   default) or "product_groups" (Group, may be left blank). */
 export function ListSelect({ listKey, value, onChange, className = "", fallback, allowEmpty, label, placeholder }) {
   const values = useOptions().data?.[listKey] || (fallback ? [fallback] : []);
   const saveList = useSaveList();
@@ -59,7 +59,7 @@ export default function PackagingSelect(props) {
     placeholder="New packaging type, e.g. Bundles" {...props} />;
 }
 
-/* "Group" on an item — Setup → Additional settings → Groups (V-7.10.2). */
+/* "Group" on an item — Setup → Additional settings → Groups & order (V-7.12.3). */
 export function GroupSelect(props) {
-  return <ListSelect listKey="groups" allowEmpty label="Group" placeholder='New group, e.g. 63 MM (2")' {...props} />;
+  return <ListSelect listKey="product_groups" allowEmpty label="Group" placeholder="New group, e.g. PP Moulded Fittings" {...props} />;
 }

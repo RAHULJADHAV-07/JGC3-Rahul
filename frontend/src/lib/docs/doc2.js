@@ -11,7 +11,7 @@ import { grnSheet, isGrnRow, WB, attr, bcDescription, esc, fitSheet, orderAgg, p
      2 · PP Fittings — everyone else's PP lines, supplier by supplier;
      3 · Nylon Fittings — the GRN lines, supplier by supplier.
 
-   Which range a line is in comes off its block (Setup → Item groups): "Oswin",
+   Which range a line is in comes off its block (its supplier's range): "Oswin",
    "Kiran", "Hansa-PP", "Hansa-GRN", "VP-PP", "VP-GRN". A line without one
    falls back to its sticker rule, as the supplier PO's annexures do. */
 const isGrn = isGrnRow;

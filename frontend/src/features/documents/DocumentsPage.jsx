@@ -169,8 +169,7 @@ export default function DocumentsPage({ group }) {
   const poLines = poLinesQ.data || [];
   const invoices = invq.data || [];
   const pos = poq.data || [];
-  const sequence = optionsQ.data?.item_sequence;
-  const itemGroups = optionsQ.data?.item_groups;
+  const layout = optionsQ.data?.group_layout;
   // Setup → Additional settings → Packaging by length (V-7.10.2).
   const packRule = optionsQ.data?.packaging_rules;
   // Setup → Statutory details (V-7.12.0): the exporter's numbers on every paper.
@@ -287,18 +286,18 @@ export default function DocumentsPage({ group }) {
     () => (inv ? {
       ...docCtx({
         invoice: inv, items, buyers, suppliers, poLines, transports, invoices,
-        supplierId: sup, sequence, groups: itemGroups, hidden, colRules, packRule, statutory,
+        supplierId: sup, layout, hidden, colRules, packRule, statutory,
       }),
       costing: costingOn ? costing : null,
     } : null),
-    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, sequence, itemGroups, hidden, colRules, packRule, statutory, costingOn, costing],
+    [inv, items, buyers, suppliers, poLines, transports, invoices, sup, layout, hidden, colRules, packRule, statutory, costingOn, costing],
   );
   const orderCtx = useMemo(
     () => (po ? poCtx({
       po: po.po, items, buyers, suppliers, poLines, transports,
-      supplierId: sup, sequence, groups: itemGroups, hidden, colRules, supplierRefs, packRule, statutory,
+      supplierId: sup, layout, hidden, colRules, supplierRefs, packRule, statutory,
     }) : null),
-    [po, items, buyers, suppliers, poLines, transports, sup, sequence, itemGroups, hidden, colRules, supplierRefs, packRule, statutory],
+    [po, items, buyers, suppliers, poLines, transports, sup, layout, hidden, colRules, supplierRefs, packRule, statutory],
   );
   const ctx = poMode ? orderCtx : invCtx;
 
@@ -422,7 +421,7 @@ export default function DocumentsPage({ group }) {
           )}
           <Field label="Supplier" style={{ width: 280, maxWidth: "100%" }}>
             <Select value={sup} onChange={(e) => setSupId(e.target.value)} aria-label="Supplier">
-              <option value="">All suppliers · in supplier sequence</option>
+              <option value="">All suppliers · in Groups & order</option>
               {supsHere.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
             </Select>
           </Field>
@@ -531,7 +530,7 @@ export default function DocumentsPage({ group }) {
             <div className="row" style={{ marginTop: 12, gap: 7, fontSize: 11.5, color: "var(--teal-ink)" }}>
               <Check size={14} /> Live preview of the download — every figure pulled from{" "}
               {poMode ? `purchase order ${po.po}` : `invoice ${inv.invoice_no}`}
-              {sup ? `, ${supCodeOf(sup)}'s items only` : ", every supplier in the supplier sequence"}. The Excel keeps its formulas.
+              {sup ? `, ${supCodeOf(sup)}'s items only` : ", every supplier, in Groups & order"}. The Excel keeps its formulas.
             </div>
           </div>
         </Card>

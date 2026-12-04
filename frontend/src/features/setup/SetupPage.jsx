@@ -209,9 +209,11 @@ export default function SetupPage() {
         ...(canItems ? [["items", `Items · ${itemCount}`, Layers]] : []),
         ...(canParties ? [["buyers", `Buyers · ${buyers.length}`, Globe], ["suppliers", `Suppliers · ${suppliers.length}`, Truck], ["transports", `Transport · ${transports.length}`, Route]] : []),
         ...(isAdmin ? [["users", `Users · ${users.length}`, UsersIcon]] : []),
-        ...((canItems || canParties) ? [["doccols", "Document columns", Columns3], ["additional", "Additional settings", SlidersHorizontal],
-          // The exporter's PAN, GSTIN, IEC, LUT, RCMC and MSME numbers (V-7.12.0).
-          ["statutory", "Statutory details", BadgeCheck]] : []),
+        ...((canItems || canParties) ? [["doccols", "Document columns", Columns3],
+          // The exporter's PAN, GSTIN, IEC, LUT, RCMC and MSME numbers (V-7.12.0) —
+          // just before Additional settings since V-7.12.2.
+          ["statutory", "Statutory details", BadgeCheck],
+          ["additional", "Additional settings", SlidersHorizontal]] : []),
       ]} value={tab} onChange={setTab} />
 
       {failed && <Note tone="amber" icon={AlertTriangle}>{failed}</Note>}

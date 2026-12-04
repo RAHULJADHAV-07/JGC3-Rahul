@@ -172,8 +172,8 @@ export const options = {
   removeBank: (id) => apiDelete(`/api/options/banks/${encodeURIComponent(id)}`),
   itemColumns: () => apiGet("/api/options/item-columns"),
   saveItemColumns: (cols) => apiPut("/api/options/item-columns", { cols }),
-  saveSequence: (values) => apiPut("/api/options/item-sequence", { values }),
-  saveGroups: (ranges) => apiPut("/api/options/item-groups", { ranges }),
+  // Setup → Additional settings → Groups & order (V-7.12.3): the whole board.
+  saveLayout: (groups, moves = {}) => apiPut("/api/options/group-layout", { groups, moves }),
   // Setup → Additional settings → Packaging by length: [{type, above_mm}] (V-7.10.2).
   savePackRules: (rules) => apiPut("/api/options/packaging-rules", { rules }),
   // Setup → Document columns: the columns each document hides or deletes.

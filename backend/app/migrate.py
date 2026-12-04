@@ -274,6 +274,36 @@ def _backfill_standard_boxes(conn) -> int:
     return done
 
 
+from .calc import default_product_group  # noqa: E402  (V-7.12.2)
+
+
+def _backfill_product_groups(conn) -> int:
+    """Every item without a Group is given its supplier's, once (V-7.12.2):
+    Oswin's pipes PP Extruded Pipes – BST, M/F and its hydro tubes Hydro Tubes
+    (PFH); Kiran, VP and Hansa's PP range PP Moulded Fittings and their GRN
+    range Nylon Moulded Fittings; the corrugated boxes Printed Paper Labels,
+    Corrugated Boxes, Self Adhesive Tapes. A Group changed on the item later
+    is never touched again."""
+    key = "migr_v7122_product_groups"
+    if _done(conn, key):
+        return 0
+    if conn.execute(text("SELECT 1 FROM items LIMIT 1")).first() is None:
+        return 0                     # an empty master — the import and the forms give it
+    sups = {sid: f"{code or ''} {name or ''}" for sid, code, name in
+            conn.execute(text("SELECT id, code, name FROM suppliers")).all()}
+    rows = conn.execute(text(
+        "SELECT id, supplier_id, \"group\", code, gd, sticker_rule FROM items "
+        "WHERE product_group IS NULL OR TRIM(product_group) = ''")).all()
+    done = 0
+    for iid, sid, group, code, gd, rule in rows:
+        pg = default_product_group(sups.get(sid, ""), group, code or gd, rule)
+        if pg:
+            conn.execute(text("UPDATE items SET product_group = :p WHERE id = :i"), {"p": pg, "i": iid})
+            done += 1
+    _mark_done(conn, key)
+    return done
+
+
 def run_migrations() -> list[str]:
     """Add every model column the database is missing. Returns what it did."""
     applied: list[str] = []
@@ -327,6 +357,9 @@ def run_migrations() -> list[str]:
                 filled = _backfill_standard_boxes(conn)
                 if filled:
                     applied.append(f"items.boxes_per_container×{filled}")
+                grouped = _backfill_product_groups(conn)
+                if grouped:
+                    applied.append(f"items.product_group×{grouped}")
 
     if applied:
         log.info("schema migration added: %s", ", ".join(applied))

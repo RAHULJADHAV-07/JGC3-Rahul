@@ -275,10 +275,10 @@ export function useSaveList() {
         ...(MODE_LISTS.includes(key) && out?.modes ? { modes: { ...(old.modes || {}), [key]: out.modes } } : {}),
       } : old));
       ["options", "buyers", "items", "invoices"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      /* A group or a packaging type renamed is renamed on the items, the order
+      /* A Group or a packaging type renamed is renamed on the items, the order
          lines and the open invoices' lines too (V-7.10.2) — so everything read
          off them is read again. */
-      if (key === "groups" || key === "packaging_types") {
+      if (key === "product_groups" || key === "packaging_types") {
         ["item-groups", "items-grouped", "po-lines", "po-list", "item-detail", "balance", "supply-details",
           "master-2a", "master-7a", "order-lines", "derive"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       }
@@ -291,17 +291,26 @@ export function useOptionMutations() {
   /* A list entry corrected or removed is carried by the API onto the buyers,
      items and open invoices that picked it, so those are read again as well. */
   const invalidate = () => ["options", "buyers", "items", "invoices"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-  /* The sequence and the item groups reorder every list the API returns, so
-     those are refetched with them. */
-  const resequence = () => ["options", "items", "items-grouped", "po-list", "item-detail", "balance", "supply-details",
-    "master-2a", "master-7a", "order-lines", "derive"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  /* Groups & order reorders every list the API returns, and a group renamed
+     or merged is renamed on the items — so those are refetched with it. */
+  const resequence = () => ["options", "items", "item-groups", "items-grouped", "po-list", "po-lines", "item-detail", "balance",
+    "supply-details", "master-2a", "master-7a", "order-lines", "derive", "invoices"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   return {
     saveList: useSaveList(),
     addBank: useMutation({ mutationFn: api.options.addBank, onSuccess: invalidate }),
     updateBank: useMutation({ mutationFn: ({ id, body }) => api.options.updateBank(id, body), onSuccess: invalidate }),
     removeBank: useMutation({ mutationFn: (id) => api.options.removeBank(id), onSuccess: invalidate }),
-    saveSequence: useMutation({ mutationFn: (values) => api.options.saveSequence(values), onSuccess: resequence, ...loud }),
-    saveGroups: useMutation({ mutationFn: (ranges) => api.options.saveGroups(ranges), onSuccess: resequence, ...loud }),
+    saveLayout: useMutation({
+      mutationFn: ({ groups, moves }) => api.options.saveLayout(groups, moves),
+      onSuccess: (out) => {
+        // Shown straight away; the refetch then brings the renamed items.
+        qc.setQueryData(["options"], (old) => (old && Array.isArray(out?.groups) ? {
+          ...old, group_layout: out.groups, product_groups: out.groups.map((g) => g.name),
+        } : old));
+        resequence();
+      },
+      ...loud,
+    }),
     // Read by every paper and every line's Bundle / Carton tag.
     savePackRules: useMutation({ mutationFn: (rules) => api.options.savePackRules(rules), onSuccess: invalidate, ...loud }),
     // Setup → Statutory details (V-7.12.0): read by every paper.

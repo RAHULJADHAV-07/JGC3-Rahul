@@ -17,25 +17,22 @@ def boxes_for(qty, packing) -> int:
 
 
 # ============================================================================
-# Item sequence — the order items are listed in, everywhere
+# Item ranges — which of the client's master sheets an item belongs to
 # ============================================================================
-# The client reads every list in one fixed order of ranges: Oswin's pipes
-# first, smallest bore up (15 MM, 20 MM, 25 MM …), then VP's PP fittings,
-# Hansa's PP, Hansa's nylon (GRN) and VP's nylon. VP and Hansa each make both
-# kinds, so it is the range, not the supplier, that decides the place. A range
-# the list does not name (Kiran, anything added later) follows them, in the
-# order of this list. Setup → Additional settings may reorder it; this is the
-# default and the fallback.
+# The master workbook keeps one sheet per supplier range: Oswin's pipes, VP's
+# and Hansa's PP fittings, their nylon (GRN) fittings, Kiran. The order every
+# list is read in is no longer the ranges' (Setup → Additional settings →
+# Groups & order, V-7.12.3 — see `item_rank` further down); a range still says
+# which of the supplier's own books a line belongs on (the papers' PP and GRN
+# tabs, Oswin's OSWIN CODE column).
 #
 # A supplier none of those ranges belong to (one added under Setup →
-# Suppliers since) is a range of its own, "sup:<supplier id>" — keyed by id so
-# renaming the supplier or changing its code keeps its place and its groups.
+# Suppliers since) is a range of its own, "sup:<supplier id>".
 #
-# The same rule is mirrored in frontend/src/lib/sequence.js for the documents
-# the browser lays out; keep the two in step.
-DEFAULT_SEQUENCE = ["Oswin", "VP-PP", "Hansa-PP", "Hansa-GRN", "VP-GRN", "Kiran"]
+# Mirrored in frontend/src/lib/sequence.js; keep the two in step.
+RANGES = ("Oswin", "VP-PP", "Hansa-PP", "Hansa-GRN", "VP-GRN", "Kiran")
 
-_KNOWN_RANGES = {k.lower(): k for k in DEFAULT_SEQUENCE}
+_KNOWN_RANGES = {k.lower(): k for k in RANGES}
 
 SUPPLIER_RANGE = "sup:"
 
@@ -59,15 +56,8 @@ def _code_range(code: str, grn: bool = False) -> str:
     return ""
 
 
-def supplier_ranges(suppliers) -> list[str]:
-    """The ranges of their own the suppliers no known range covers, by name."""
-    own = [s for s in suppliers if getattr(s, "id", None) and not _code_range(getattr(s, "code", ""))]
-    own.sort(key=lambda s: (str(getattr(s, "name", "") or getattr(s, "code", "")).lower(), s.id))
-    return [SUPPLIER_RANGE + s.id for s in own]
-
-
 def range_key(item, supplier="") -> str:
-    """Which range of the sequence an item belongs to.
+    """Which range an item belongs to.
 
     The sheet the row was imported from says it outright; an item added by
     hand since has no sheet, so its supplier and its sticker rule (GRN = the
@@ -97,7 +87,7 @@ def _num(text) -> float | None:
 
 def bore_mm(item) -> float:
     """The pipe's bore in millimetres, from its size — or, failing that, from
-    the "15 MM (1/2")" its group is named. Unknown sorts last."""
+    the "15 MM (1/2")" its size band is named. Unknown sorts last."""
     raw = str(getattr(item, "size", "") or "").strip()
     n = _num(raw)
     if n is not None:
@@ -143,85 +133,6 @@ def pipe_length(item) -> tuple:
     if length and abs(inches * 25.4 - length) > length / 10:
         return (length, stem, ph)
     return (inches * 25.0, stem, ph)
-
-
-# ---------------- Item groups inside a range ----------------
-# A range can be split into blocks that print as tables of their own: Oswin's
-# M/F threaded pipes (PMF…) under the rest of Oswin, for one. An item's
-# category is the letters its GD code starts with (PE, PEL, PFH, PMF, PP …);
-# Setup → Additional settings → Item groups puts categories into named groups
-# and orders them. Whatever no group names falls into the range's "rest"
-# block, which keeps the range's own order (Oswin by bore). Mirrored in
-# frontend/src/lib/sequence.js — keep the two in step.
-#
-# { range: [ {id, name, rest?, cats: [..], sort: "listed" | "natural"} ] }
-DEFAULT_GROUPS = {
-    "Oswin": [
-        {"id": "rest", "name": "", "rest": True, "cats": [], "sort": "natural"},
-        {"id": "pmf", "name": "PMF", "cats": ["PMF"], "sort": "listed"},
-    ],
-}
-
-
-def item_category(item) -> str:
-    """The letters a GD code (or, without one, the item code) starts with."""
-    raw = str(getattr(item, "gd", "") or "").strip() or str(getattr(item, "code", "") or "").strip()
-    m = re.match(r"[A-Za-z]+", raw)
-    return m.group(0).upper() if m else ""
-
-
-def range_blocks(range_name: str, groups=None) -> list:
-    """The blocks a range is listed in, the rest block always among them."""
-    found = None
-    for k, v in (DEFAULT_GROUPS if groups is None else groups).items():
-        if str(k).lower() == str(range_name or "").lower():
-            found = v
-            break
-    out = [dict(g) for g in (found or [])]
-    if not any(g.get("rest") for g in out):
-        out.insert(0, {"id": "rest", "name": "", "rest": True, "cats": [], "sort": "natural"})
-    return out
-
-
-def item_block(item, supplier="", groups=None) -> dict:
-    """Which block of its range an item sits in: {range, at, cat_at, id, name, rest}."""
-    rng = range_key(item, supplier)
-    blocks = range_blocks(rng, groups)
-    cat = item_category(item)
-    at = next((i for i, g in enumerate(blocks)
-               if not g.get("rest") and cat and cat in [str(c).upper() for c in g.get("cats") or []]), None)
-    if at is None:
-        at = next(i for i, g in enumerate(blocks) if g.get("rest"))
-    g = blocks[at]
-    cats = [str(c).upper() for c in g.get("cats") or []]
-    listed = not g.get("rest") and g.get("sort", "listed") == "listed"
-    return {"range": rng, "at": at, "cat_at": cats.index(cat) if listed and cat in cats else 0,
-            "id": g.get("id") or str(at), "name": g.get("name") or "", "rest": bool(g.get("rest"))}
-
-
-def item_rank(item, supplier="", sequence=None, groups=None) -> tuple:
-    """Sort key putting an item where the sequence says it goes: its range,
-    the block of that range (Setup → Item groups), then the range's own order."""
-    seq = [str(x) for x in (sequence or DEFAULT_SEQUENCE)]
-    key = range_key(item, supplier)
-    try:
-        at = [x.lower() for x in seq].index(key.lower()) if key else len(seq)
-    except ValueError:
-        at = len(seq)
-    blk = item_block(item, supplier, groups)
-    gd = str(getattr(item, "gd", "") or getattr(item, "code", "") or "")
-    code = str(getattr(item, "code", "") or "")
-    if key == "Oswin":
-        length, stem, ph = pipe_length(item)
-        group = str(getattr(item, "group", "") or "")
-        return (at, blk["at"], blk["cat_at"], bore_mm(item), group, length, stem, ph, gd, code)
-    return (at, blk["at"], blk["cat_at"], 0.0, "", 0.0, gd, 0, gd, code)
-
-
-def rank_by(suppliers, sequence=None, groups=None):
-    """A sort key over items, given the suppliers they point at."""
-    by_id = {s.id: s for s in suppliers}
-    return lambda it: item_rank(it, by_id.get(getattr(it, "supplier_id", None), ""), sequence, groups)
 
 
 # ============================================================================
@@ -1521,6 +1432,245 @@ def standard_boxes(supplier_text) -> int | None:
     if not t or re.search(r"oswin", t, re.I):
         return None
     return STANDARD_BPC if _STANDARD_BPC_RE.search(t) else None
+
+
+# ============================================================================
+# The Group an item belongs to (V-7.12.2) — Setup → Additional settings → Groups & order
+# ============================================================================
+# What the goods ARE, as the client names its product lines. The list is
+# editable (renamed, added to, taken off); these are what it starts with, and
+# what an item of each supplier's range is given until somebody picks another
+# on the item. Mirrored in frontend/src/lib/productGroups.js — keep in step.
+PG_PIPES = "PP Extruded Pipes – BST, M/F"
+PG_HYDRO = "Hydro Tubes (PFH)"
+PG_PP = "PP Moulded Fittings"
+PG_NYLON = "Nylon Moulded Fittings"
+PG_PACKING = "Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes"
+PRODUCT_GROUPS = [PG_PIPES, PG_HYDRO, PG_PP, PG_NYLON, PG_PACKING]
+
+
+def default_product_group(supplier_text="", group="", code="", sticker_rule="") -> str:
+    """The Group an item starts in, from its supplier and what the master
+    already says of it:
+
+      Oswin                       → PP Extruded Pipes – BST, M/F
+        … its hydro tubes (PFH)   → Hydro Tubes (PFH)
+      Kiran, VP, Hansa — PP range → PP Moulded Fittings
+        … their GRN / nylon range → Nylon Moulded Fittings
+      corrugated boxes (GD codes) → Printed Paper Labels, Corrugated Boxes, Self Adhesive Tapes
+
+    "" when nothing says (no supplier, nothing to go on)."""
+    g = str(group or "").strip().lower()
+    c = str(code or "").strip().upper()
+    sup = str(supplier_text or "").lower()
+    if "corrugated" in g or "carton" in g or re.match(r"^GD\d", c) or "label" in g or "tape" in g:
+        return PG_PACKING
+    if "hydro" in g or c.startswith("PFH"):
+        return PG_HYDRO
+    if str(sticker_rule or "").lower() == "grn" or "grn" in g or "nylon" in g:
+        return PG_NYLON
+    if "moulded" in g:
+        return PG_PP
+    if "oswin" in sup or str(sticker_rule or "").lower() == "oswin" or re.search(r"\d\s*mm|pipe|tube|m/f", g):
+        return PG_PIPES
+    if re.search(r"\bkiran\b|\bhansa\b|\bvp\b|^vp", sup):
+        return PG_PP
+    return ""
+
+
+
+# ============================================================================
+# Groups & order (V-7.12.3) — the order every list and paper reads items in
+# ============================================================================
+# One board under Setup → Additional settings holds it all:
+#
+#   1. the Groups, top to bottom — the order they print in;
+#   2. inside a group, its sub-groups in turn (Oswin's BST pipes, then the M/F
+#      ones; the labels, then the boxes, then the tapes). An item goes in the
+#      first sub-group one of whose words its code, GD code, size band or
+#      description holds — anything else in the group's "everything else";
+#   3. then its suppliers, in the order set for that group (Kiran, Hansa, VP);
+#      a supplier not placed yet follows them, by name;
+#   4. then by size and length (the pipes and tubes: bore, size band, length,
+#      a plain pipe ahead of its PH twin) or A → Z by code (the fittings).
+#
+# It took the place of the supplier sequence and the item groups split inside
+# each range. Stored with the Groups list itself (settings key
+# "product_groups": {"values": [names…], "layout": {name: {…}}}); a group with
+# nothing saved takes DEFAULT_LAYOUT's, else A → Z with no sub-groups.
+# Mirrored in frontend/src/lib/sequence.js — keep the two in step: the server
+# numbers cartons in this order, the browser prints the papers in it.
+SORT_SIZE = "size"     # size, then length
+SORT_CODE = "code"     # A → Z by code
+SORTS = (SORT_SIZE, SORT_CODE)
+REST_PART = "rest"
+
+# Suppliers are named here by a word their code or name starts with — the
+# saved layout keeps their ids.
+DEFAULT_LAYOUT = {
+    PG_PIPES: {"sort": SORT_SIZE, "suppliers": ["oswin"], "parts": [
+        {"id": REST_PART, "name": "BST", "rest": True, "words": []},
+        {"id": "mf", "name": "M/F", "words": ["PMF", "M X F", "M/F"]},
+    ]},
+    PG_HYDRO: {"sort": SORT_SIZE, "suppliers": ["oswin"], "parts": []},
+    PG_PP: {"sort": SORT_CODE, "suppliers": ["kiran", "hansa", "vp"], "parts": []},
+    PG_NYLON: {"sort": SORT_CODE, "suppliers": ["hansa", "vp"], "parts": []},
+    PG_PACKING: {"sort": SORT_CODE, "suppliers": ["hansa", "pushpam"], "parts": [
+        {"id": "labels", "name": "Printed Paper Labels", "words": ["LABEL", "PAPER"]},
+        {"id": "boxes", "name": "Corrugated Boxes", "words": ["CORRUGATED", "CARTON", "BOX"]},
+        {"id": "tapes", "name": "Self Adhesive Tapes", "words": ["TAPE"]},
+        {"id": REST_PART, "name": "", "rest": True, "words": []},
+    ]},
+}
+
+MAX_PARTS = 12
+MAX_WORDS = 20
+
+
+def _squash(text) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _lookup(table, name):
+    """A group's entry in {name: cfg}, whatever the case of its name."""
+    if not isinstance(table, dict):
+        return None
+    key = _squash(name).lower()
+    return next((v for k, v in table.items() if _squash(k).lower() == key), None)
+
+
+def clean_parts(parts) -> list[dict]:
+    """[{id, name, rest, words}] — named words in capitals, at most one
+    "everything else" (put last when none was given), a sub-group with no words
+    left out (nothing could fall into it)."""
+    out, ids, has_rest = [], set(), False
+    for p in (parts if isinstance(parts, list) else [])[:MAX_PARTS + 1]:
+        if not isinstance(p, dict):
+            continue
+        rest = bool(p.get("rest"))
+        if rest and has_rest:
+            continue
+        words = []
+        if not rest:
+            for w in (p.get("words") or [])[:MAX_WORDS] if isinstance(p.get("words"), list) else []:
+                w = _squash(w).upper()[:40]
+                if w and w not in words:
+                    words.append(w)
+            if not words:
+                continue
+        pid = REST_PART if rest else (re.sub(r"[^A-Za-z0-9_-]", "", str(p.get("id") or ""))[:24] or f"p{len(out)}")
+        while pid in ids:
+            pid = f"{pid[:20]}{len(out)}"
+        ids.add(pid)
+        has_rest = has_rest or rest
+        out.append({"id": pid, "name": _squash(p.get("name"))[:60], "rest": rest, "words": words})
+    if not has_rest:
+        out.append({"id": REST_PART, "name": "", "rest": True, "words": []})
+    return out
+
+
+def _supplier_words(s) -> str:
+    return f"{getattr(s, 'code', '') or ''} {getattr(s, 'name', '') or ''}".lower()
+
+
+def resolve_suppliers(entries, suppliers) -> list[str]:
+    """Supplier ids in the order a group lists them. An entry is a supplier's id
+    or (DEFAULT_LAYOUT) a word its code or name starts with; one that names
+    nobody is dropped."""
+    out = []
+    by_id = {s.id: s for s in suppliers if getattr(s, "id", None)}
+    ordered = sorted(by_id.values(), key=lambda s: (str(getattr(s, "name", "") or getattr(s, "code", "") or "").lower(), s.id))
+    for e in entries if isinstance(entries, list) else []:
+        e = str(e or "").strip()
+        if not e:
+            continue
+        if e in by_id:
+            found = [e]
+        else:
+            pat = re.compile(r"\b" + re.escape(e.lower()))
+            found = [s.id for s in ordered if pat.search(_supplier_words(s))]
+        out += [sid for sid in found if sid not in out]
+    return out
+
+
+def resolve_layout(names, saved, suppliers) -> list[dict]:
+    """The board as it stands: one entry per group on the list, in its order —
+    {name, sort, suppliers: [ids], parts: [...]} — the saved setting where there
+    is one, else DEFAULT_LAYOUT's, else A → Z with no sub-groups."""
+    out = []
+    for name in names or []:
+        cfg = _lookup(saved, name) or _lookup(DEFAULT_LAYOUT, name) or {}
+        sort = cfg.get("sort") if cfg.get("sort") in SORTS else SORT_CODE
+        out.append({"name": name, "sort": sort,
+                    "suppliers": resolve_suppliers(cfg.get("suppliers"), suppliers),
+                    "parts": clean_parts(cfg.get("parts"))})
+    return out
+
+
+def default_layout(suppliers) -> list[dict]:
+    return resolve_layout(PRODUCT_GROUPS, None, suppliers)
+
+
+def supplier_text(supplier) -> str:
+    return supplier if isinstance(supplier, str) else f"{getattr(supplier, 'code', '') or ''} {getattr(supplier, 'name', '') or ''}"
+
+
+def item_group(item, supplier="") -> str:
+    """The Group an item is listed under: its own, else its supplier's
+    (default_product_group) — so an item nobody has placed yet still sits
+    with its kind."""
+    own = _squash(getattr(item, "product_group", ""))
+    if own:
+        return own
+    return default_product_group(supplier_text(supplier), getattr(item, "group", ""),
+                                 getattr(item, "code", "") or getattr(item, "gd", ""),
+                                 getattr(item, "sticker_rule", ""))
+
+
+def item_part(item, parts) -> int:
+    """Which sub-group of its group an item falls in (its index in `parts`)."""
+    text = _squash(" ".join(str(getattr(item, k, "") or "") for k in ("code", "gd", "group", "description"))).upper()
+    for i, p in enumerate(parts):
+        if not p.get("rest") and any(w and w in text for w in p.get("words") or []):
+            return i
+    return next((i for i, p in enumerate(parts) if p.get("rest")), len(parts))
+
+
+def item_rank(item, supplier="", layout=None) -> tuple:
+    """Sort key putting an item where Groups & order says it goes:
+
+    (group, group not on the list, sub-group, supplier, supplier not placed,
+     bore, size band, length, code shared with the PH twin, PH, GD code, code)
+
+    `supplier` is the Supplier (or its code); `layout` is resolve_layout's."""
+    groups = layout if layout is not None else default_layout([])
+    name = item_group(item, supplier).lower()
+    at = next((i for i, g in enumerate(groups) if g["name"].lower() == name), None)
+    g = groups[at] if at is not None else {"sort": SORT_CODE, "suppliers": [], "parts": clean_parts([])}
+    off = "" if at is not None else (name or "\uffff")
+    part = item_part(item, g["parts"])
+    sid = None if isinstance(supplier, str) else getattr(supplier, "id", None)
+    order = g["suppliers"]
+    if sid in order:
+        s_at, s_name = order.index(sid), ""
+    else:
+        s_at = len(order)
+        s_name = (supplier if isinstance(supplier, str)
+                  else str(getattr(supplier, "name", "") or getattr(supplier, "code", "") or "")).lower()
+    gd = str(getattr(item, "gd", "") or getattr(item, "code", "") or "")
+    code = str(getattr(item, "code", "") or "")
+    head = (at if at is not None else len(groups), off, part, s_at, s_name)
+    if g["sort"] == SORT_SIZE:
+        length, stem, ph = pipe_length(item)
+        return head + (bore_mm(item), str(getattr(item, "group", "") or ""), length, stem, ph, gd, code)
+    return head + (0.0, "", 0.0, gd, 0, gd, code)
+
+
+def rank_by(suppliers, layout=None):
+    """A sort key over items, given the suppliers they point at."""
+    by_id = {s.id: s for s in suppliers}
+    layout = layout if layout is not None else default_layout(suppliers)
+    return lambda it: item_rank(it, by_id.get(getattr(it, "supplier_id", None), ""), layout)
 
 
 def boxes_per_container(item) -> tuple:

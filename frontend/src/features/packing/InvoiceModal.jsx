@@ -34,8 +34,7 @@ export default function InvoiceModal({ inv, onEditShip, onClose }) {
   const invoices = useInvoices().data || [];
   const toast = useToast();
   const opts = useOptions().data;
-  const sequence = opts?.item_sequence;
-  const itemGroups = opts?.item_groups;
+  const layout = opts?.group_layout;
   const hidden = useHiddenFields();
   const colRules = useDocColumnRules();
   const [tab, setTab] = useState("buyer");
@@ -72,18 +71,18 @@ export default function InvoiceModal({ inv, onEditShip, onClose }) {
         range: boxes ? `${from}–${to}` : "—",
       };
     });
-    const opt = { suppliers, sequence, groups: itemGroups, getItem: (x) => x.it, supplierOf: (x) => x.it.supplier_id || x.supplierId };
+    const opt = { suppliers, layout, getItem: (x) => x.it, supplierOf: (x) => x.it.supplier_id || x.supplierId };
     const sorted = sortBySequence(out, opt);
     const heads = blockHeads(sorted, blockOf(opt));
     return sorted.map((x, i) => ({ ...x, head: heads[i] }));
-  }, [inv, byId, suppliers, sequence, itemGroups]);
+  }, [inv, byId, suppliers, layout]);
 
   const t = lines.reduce((a, x) => ({
     boxes: a.boxes + x.boxes, pieces: a.pieces + x.pieces, volume: a.volume + x.volume,
     buyerAmt: a.buyerAmt + x.buyerAmt, supAmt: a.supAmt + x.supAmt,
   }), { boxes: 0, pieces: 0, volume: 0, buyerAmt: 0, supAmt: 0 });
 
-  const ctx = () => docCtx({ invoice: inv, items, buyers, suppliers, poLines, invoices, sequence, groups: itemGroups, hidden, colRules, packRule: opts?.packaging_rules, statutory: opts?.statutory });
+  const ctx = () => docCtx({ invoice: inv, items, buyers, suppliers, poLines, invoices, layout, hidden, colRules, packRule: opts?.packaging_rules, statutory: opts?.statutory });
   const grab = (no) => { buildDocument(no, ctx()); toast(`${docFullTitle(no)} downloaded`); };
 
   /* Rates and amounts are held off screen like everywhere else; the invoice
@@ -117,7 +116,7 @@ export default function InvoiceModal({ inv, onEditShip, onClose }) {
   ]);
   // Supplier by supplier, each in the item sequence — the sort is stable.
   const supRows = [...lines].sort((a, b) => supCode(a.supplierId).localeCompare(supCode(b.supplierId)));
-  const supHeads = blockHeads(supRows, blockOf({ suppliers, groups: itemGroups, getItem: (x) => x.it, supplierOf: (x) => x.it.supplier_id || x.supplierId }));
+  const supHeads = blockHeads(supRows, blockOf({ suppliers, layout, getItem: (x) => x.it, supplierOf: (x) => x.it.supplier_id || x.supplierId }));
 
   return (
     <Modal title={`Invoice ${inv.invoice_no}`} icon={FileText} onClose={onClose}

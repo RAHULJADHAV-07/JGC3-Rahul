@@ -25,7 +25,7 @@ def _out(obj: models.Item) -> schemas.Item:
 def list_items(
     db: Session = Depends(get_db),
     supplier_id: str | None = Query(None, description="Only this supplier's range"),
-    group: str | None = Query(None, description="Only this product group"),
+    group: str | None = Query(None, description="Only this Group (Setup → Additional settings → Groups & order)"),
     q: str | None = Query(None, description="Match code, GD, OSWIN, description or barcode"),
 ):
     """The full item master, 285 rows out of the client's workbook.
@@ -37,7 +37,7 @@ def list_items(
     if supplier_id:
         query = query.filter(models.Item.supplier_id == supplier_id)
     if group:
-        query = query.filter(models.Item.group == group)
+        query = query.filter(models.Item.product_group == group)
     if q:
         like = f"%{q.strip()}%"
         # Searching "hansa" should find that supplier's range, not nothing —
@@ -49,14 +49,14 @@ def list_items(
             models.Item.code.ilike(like), models.Item.gd.ilike(like),
             models.Item.oswin.ilike(like), models.Item.gl.ilike(like),
             models.Item.description.ilike(like), models.Item.barcode.ilike(like),
-            models.Item.group.ilike(like), models.Item.hsn.ilike(like),
+            models.Item.group.ilike(like), models.Item.product_group.ilike(like), models.Item.hsn.ilike(like),
         ]
         if sup_ids:
             terms.append(models.Item.supplier_id.in_(sup_ids))
         query = query.filter(or_(*terms))
     rows = query.order_by(models.Item.group, models.Item.gd, models.Item.code).all()
-    # The item sequence every list is read in: Oswin by bore, then VP-PP,
-    # Hansa-PP, Hansa-GRN, VP-GRN (Setup → Additional settings).
+    # The order every list is read in: Setup → Additional settings → Groups &
+    # order (group, sub-group, supplier, then size or code).
     rows.sort(key=options.item_rank(db))
     return [_out(r) for r in rows]
 
@@ -82,7 +82,7 @@ def grouped_items(
         key = (it.gd or it.code).strip().upper()
         g = groups.setdefault(key, {
             "key": key, "gd": it.gd or it.code, "code": it.code,
-            "description": it.description, "group": it.group,
+            "description": it.description, "group": it.group, "product_group": it.product_group,
             "uom": it.uom, "packing": it.packing, "variants": [],
         })
         g["variants"].append({
@@ -105,21 +105,34 @@ def grouped_items(
 
 @router.get("/groups", dependencies=[Depends(_read)])
 def item_groups(db: Session = Depends(get_db)):
-    """Distinct product groups with a count — the workbook's own families
-    (PP Moulded, GRN Range, 15 MM (1/2"), HYDRO TUBES, …)."""
-    rows = db.query(models.Item.group, models.Item.supplier_id).all()
+    """Each Group with how many items are in it (Setup → Additional settings →
+    Groups, V-7.12.2): PP Extruded Pipes – BST, M/F, PP Moulded Fittings, …
+    in the list's own order, then any an item holds that the list has not."""
     counts: dict[str, int] = {}
-    for group, _ in rows:
-        counts[group or ""] = counts.get(group or "", 0) + 1
-    return [{"group": g, "count": c} for g, c in sorted(counts.items())]
+    for (pg,) in db.query(models.Item.product_group).all():
+        key = " ".join(str(pg or "").split())
+        counts[key] = counts.get(key, 0) + 1
+    order = {v.lower(): n for n, v in enumerate(options.get_list(db, "product_groups"))}
+    return [{"group": g, "count": c}
+            for g, c in sorted(counts.items(), key=lambda kv: (not kv[0], order.get(kv[0].lower(), len(order)), kv[0].lower()))]
+
+
+def _supplier_text(db: Session, supplier_id) -> str:
+    sup = db.get(models.Supplier, supplier_id) if supplier_id else None
+    return f"{sup.code or ''} {sup.name or ''}" if sup is not None else ""
 
 
 @router.post("", response_model=schemas.Item, status_code=201, dependencies=[Depends(_write)])
 def create_item(body: schemas.ItemCreate, db: Session = Depends(get_db)):
     data = body.model_dump()
-    for key, field in (("groups", "group"), ("packaging_types", "packaging_type")):
+    for key, field in (("product_groups", "product_group"), ("packaging_types", "packaging_type")):
         if data.get(field) is not None:
             data[field] = options.canon(db, key, data[field])
+    # No Group picked: the one its supplier's range is in (V-7.12.2).
+    if not data.get("product_group"):
+        data["product_group"] = calc.default_product_group(
+            _supplier_text(db, data.get("supplier_id")), data.get("group"), data.get("code") or data.get("gd"),
+            data.get("sticker_rule"))
     # A Kiran, VP or Hansa item fills a container at 500 boxes unless told
     # otherwise (V-7.12.0); Oswin's is left blank until its figure is known.
     if data.get("boxes_per_container") is None and data.get("supplier_id"):
@@ -128,8 +141,8 @@ def create_item(body: schemas.ItemCreate, db: Session = Depends(get_db)):
             data["boxes_per_container"] = calc.standard_boxes(sup.code) or calc.standard_boxes(sup.name)
     obj = models.Item(**data)
     db.add(obj)
-    # Its group and packaging join their lists if they are new (V-7.10.2).
-    options.remember(db, "groups", obj.group)
+    # Its Group and packaging join their lists if they are new (V-7.10.2).
+    options.remember(db, "product_groups", obj.product_group)
     options.remember(db, "packaging_types", obj.packaging_type)
     db.commit()
     db.refresh(obj)
@@ -144,8 +157,8 @@ def update_item(iid: str, body: schemas.ItemUpdate, db: Session = Depends(get_db
         raise HTTPException(404, "Item not found")
     before = P.master_prices(obj)
     edits = schemas.changes(body, schemas.Item)
-    # A group or packaging type typed in another case reads as the list has it.
-    for key, field in (("groups", "group"), ("packaging_types", "packaging_type")):
+    # A Group or packaging type typed in another case reads as the list has it.
+    for key, field in (("product_groups", "product_group"), ("packaging_types", "packaging_type")):
         if edits.get(field) is not None:
             edits[field] = options.canon(db, key, edits[field])
     since = edits.pop("price_from", None) or P.today_iso()
@@ -168,8 +181,8 @@ def update_item(iid: str, body: schemas.ItemUpdate, db: Session = Depends(get_db
     for k, v in edits.items():
         if k not in P.FIELDS:
             setattr(obj, k, v)
-    if "group" in edits:
-        options.remember(db, "groups", obj.group)
+    if "product_group" in edits:
+        options.remember(db, "product_groups", obj.product_group)
     if "packaging_type" in edits:
         options.remember(db, "packaging_types", obj.packaging_type)
     if moved:

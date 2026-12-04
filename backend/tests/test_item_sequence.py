@@ -1,4 +1,4 @@
-"""The item sequence: a plain pipe, then its PH twin — at every bore.
+"""The item order: a plain pipe, then its PH twin — at every bore.
 
 The client's own workbook (data/masters_seed.json, `source_row`) is the answer
 sheet: inside a bore, the app must list Oswin's pipes exactly as it does."""
@@ -53,12 +53,15 @@ class Sequence(unittest.TestCase):
         for group, at in groups.items():
             self.assertEqual(at, sorted(at), group)
 
-    def test_bores_climb_and_pmf_stays_last(self):
+    def test_bst_pipes_climb_then_the_mf_pipes_then_the_tubes(self):
+        """Groups & order (V-7.12.3): Oswin's pipes BST first, then M/F, each by
+        size and length; then the hydro tubes, by size and length."""
         rows = sorted(OSWIN, key=rank)
-        pmf = [x.gd.startswith("PMF") for x in rows]
-        self.assertEqual(pmf, sorted(pmf))
-        bores = [calc.bore_mm(x) for x in rows if not x.gd.startswith("PMF")]
-        self.assertEqual(bores, sorted(bores))
+        kind = [2 if x.gd.startswith("PFH") else 1 if x.gd.startswith("PMF") else 0 for x in rows]
+        self.assertEqual(kind, sorted(kind))
+        for k in (0, 1, 2):
+            bores = [calc.bore_mm(x) for x, n in zip(rows, kind) if n == k]
+            self.assertEqual(bores, sorted(bores), k)
 
     def test_every_ph_pipe_follows_its_plain_twin(self):
         gds = [x.gd for x in sorted(OSWIN, key=rank)]
@@ -94,12 +97,12 @@ class Sequence(unittest.TestCase):
         for x in odd:
             self.assertTrue(all(math.isfinite(v) for v in rank_plain(x) if isinstance(v, (int, float))))
 
-    def test_other_ranges_are_listed_as_they_were(self):
+    def test_the_fittings_go_a_to_z_by_code(self):
         for x in SEED:
             if x.source_sheet == "Oswin":
                 continue
             k = rank(x)
-            self.assertEqual((k[3], k[4], k[5], k[6], k[-2], k[-1]), (0.0, "", 0.0, x.gd or x.code, x.gd or x.code, x.code))
+            self.assertEqual(k[5:], (0.0, "", 0.0, x.gd or x.code, 0, x.gd or x.code, x.code))
 
 
 class Screens(ApiCase):

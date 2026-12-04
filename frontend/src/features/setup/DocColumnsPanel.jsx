@@ -75,7 +75,7 @@ export default function DocColumnsPanel({ leave = null, onLeave = () => {}, onDi
   const transports = useTransports().data;
   const poLines = usePoLines().data;
   const optsData = useOptions().data;
-  const sequence = optsData?.item_sequence;
+  const layout = optsData?.group_layout;
   const packRule = optsData?.packaging_rules;
   const invoices = invq.data || [];
   const pos = poq.data || [];
@@ -84,11 +84,11 @@ export default function DocColumnsPanel({ leave = null, onLeave = () => {}, onDi
   /* Built with no rules at all, so every column is on offer — including the
      ones already hidden. */
   const invCtx = useMemo(() => (ready && invoices[0] ? docCtx({
-    invoice: invoices[0], items, buyers, suppliers, poLines, transports, invoices, sequence, packRule,
-  }) : null), [ready, invoices, items, buyers, suppliers, poLines, transports, sequence, packRule]);
+    invoice: invoices[0], items, buyers, suppliers, poLines, transports, invoices, layout, packRule,
+  }) : null), [ready, invoices, items, buyers, suppliers, poLines, transports, layout, packRule]);
   const orderCtx = useMemo(() => (ready && pos[0] ? poCtx({
-    po: pos[0].po, items, buyers, suppliers, poLines, transports, sequence, packRule,
-  }) : null), [ready, pos, items, buyers, suppliers, poLines, transports, sequence, packRule]);
+    po: pos[0].po, items, buyers, suppliers, poLines, transports, layout, packRule,
+  }) : null), [ready, pos, items, buyers, suppliers, poLines, transports, layout, packRule]);
   const ctxFor = (no) => (isPoDoc(no) ? orderCtx : invCtx);
 
   /* Every document's columns. Building forty papers takes a moment, so it is
