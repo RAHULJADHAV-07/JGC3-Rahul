@@ -14,8 +14,7 @@ export function packedSplit(rows) {
 
 export function supplierPackingSheet(ctx, rows) {
   const H = (v) => ({ v, s: P7.head });
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const firstBand = groups.length ? groups[0] : "";
+  const firstBand = rows[0]?.blockHead || "";
 
   const out = [
     [{ v: `PO NO. ${poBannerList(ctx)}`, s: P7.banner }, ...Array(18).fill({ v: "", s: P7.banner })],
@@ -34,7 +33,7 @@ export function supplierPackingSheet(ctx, rows) {
   ];
   const heights = [undefined, 12.75, undefined];
 
-  const bandAt = bandOpener(rows, firstBand);
+  const bandAt = bandOpener();
   let first = 0;
   let last = 0;
   rows.forEach((r, ri) => {
@@ -117,8 +116,7 @@ export function supplierPackingSheet(ctx, rows) {
 
 export const B_7 = (ctx) => {
   const rows = L(ctx);
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const bandAt = bandOpener(rows, groups.length ? groups[0] : "");
+  const bandAt = bandOpener();
   const body = rows.map((r, ri) => {
     const it = r.it;
     const g = bandAt(r, ri);
@@ -158,7 +156,7 @@ export const B_7 = (ctx) => {
         <th>SIZE</th><th>LENGTH</th><th colspan="2">PACKING</th>
         <th rowspan="2">DESCRIPTION</th><th rowspan="2">BAR CODES</th><th rowspan="2">HSN CODE</th>
         <th colspan="2">QUANTITY</th><th colspan="2">VOLUMN</th><th colspan="2">TOTAL</th><th rowspan="2">PACKED IN</th></tr>
-      <tr class="hd2"><th class="gd" colspan="3">${esc(groups[0] || "")}</th>
+      <tr class="hd2"><th class="gd" colspan="3">${esc(rows[0]?.blockHead || "")}</th>
         <th>MM / IN</th><th>MM</th><th>UNIT</th><th data-k="packbox">BOX</th>
         <th data-k="qty">PCS</th><th data-k="box">BOX</th><th data-k="volbox">PER BOX</th><th data-k="voltot">TOTAL</th>
         <th data-k="nettot">NET WT</th><th data-k="grosstot">GROSS WT</th></tr>

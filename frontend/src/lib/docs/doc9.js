@@ -1,49 +1,38 @@
-import { numCell, L, bandOpener, P7, RS, RUPEE, USD, bcDescription, ddmm, esc, exRate, fitSheet, inr, poBannerList, poStack, sum, usd, wbRupee } from "./common.js";
+import { numCell, L, bandOpener, P7, USD, bcDescription, ddmm, esc, fitSheet, poBannerList, poStack, sum } from "./common.js";
 
 /* Doc 9 · Sales (Supplier) — against 9-Sales.xlsx. The purchase sheet priced
-   the other way round: FOB per piece in dollars, then the RBI reference in
-   rupees at the day's rate, which lives in one cell (Q3) exactly as it does in
-   their sheet — change it there and the whole column re-values. The price date
-   sits beside the banner in red, and there is no HSN column on this one. */
+   the other way round: FOB per piece in dollars. The RBI reference in rupees
+   is no longer printed (V-7.13.0) — the sheet ends at the FOB total. The price
+   date sits beside the banner in red, and there is no HSN column on this one. */
 export function supplierSalesSheet(ctx, rows) {
-  const ex = exRate(ctx);
   const S = {
     ...P7,
     dateRed: { font: "refr", border: "b", align: "center", valign: "center" },
     gdC: { font: "refgd", border: "box", align: "center", valign: "center" },
     usd: { font: "ref", border: "box", valign: "center", fmt: USD },
-    rs: { font: "ref", border: "box", valign: "center", fmt: RS },
-    inr: { font: "ref", border: "box", valign: "center", fmt: RUPEE },
-    rateHd: { font: "refb", border: "box", align: "center", valign: "center", fmt: RS },
-    rate: { font: "refb", border: "box", valign: "center", fmt: RUPEE },
     totUsd: { font: "refb", border: "box", valign: "center", fmt: USD },
-    totRs: { font: "refb", border: "box", valign: "center", fmt: RS },
-    totInr: { font: "refb", border: "box", valign: "center", fmt: RUPEE },
   };
   const H = (v) => ({ v, s: S.head });
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const firstBand = groups.length ? groups[0] : "";
+  const firstBand = rows[0]?.blockHead || "";
 
   const out = [
     [{ v: `PO NO. ${poBannerList(ctx)}`, s: S.banner }, ...Array(12).fill({ v: "", s: S.banner }),
-      { v: ddmm(ctx.inv.date), s: S.dateRed }, { v: "", s: S.dateRed },
-      { v: "", s: S.banner }, { v: "", s: S.banner }],
+      { v: ddmm(ctx.inv.date), s: S.dateRed }, { v: "", s: S.dateRed }],
     [{ v: "SR. NO.", s: S.headW }, { v: "PO NO.", s: S.headW },
       { v: "CODE ", s: S.headRT }, { v: "GD CODE", s: S.headV }, { v: "GL CODE", s: S.head },
       H("SIZE "), H("LENGTH"), { v: "PACKING ", s: S.headL }, { v: "", s: S.headR },
       { v: "DESCRIPTION", s: S.headT }, { v: "BAR CODES", s: S.headT },
       { v: "QUANTITY", s: S.headL }, { v: "", s: S.headR },
-      H("FOB/PC US$"), H(""), H("RBI REFERENCE"), H("")],
+      H("FOB/PC US$"), H("")],
     [{ v: "", s: S.headW }, { v: "", s: S.headW },
       { v: firstBand, s: S.bandC }, { v: "", s: S.bandD }, { v: "", s: S.head },
       H("MM / IN"), H("MM"), H("UNIT"), H("BOX"),
       { v: "", s: S.headB }, { v: "", s: S.headB },
-      H("PCS"), H("BOX"), H("Unit"), H("Total"),
-      { v: "RATE @ Rs.", s: S.rateHd }, { v: ex, t: "n", s: S.rate }],
+      H("PCS"), H("BOX"), H("Unit"), H("Total")],
   ];
   const heights = [undefined, 12.75, undefined];
 
-  const bandAt = bandOpener(rows, firstBand);
+  const bandAt = bandOpener();
   let first = 0;
   let last = 0;
   rows.forEach((r, ri) => {
@@ -51,7 +40,7 @@ export function supplierSalesSheet(ctx, rows) {
     if (g) {
       out.push([{ v: "", s: S.sr }, { v: "", s: S.po },
         { v: g, s: S.bandC }, { v: "", s: S.bandD }, { v: "", s: S.gdC },
-        ...[S.mid, S.mid, S.mid, S.mid, S.desc, S.bar, S.num, S.num, S.usd, S.usd, S.rs, S.inr]
+        ...[S.mid, S.mid, S.mid, S.mid, S.desc, S.bar, S.num, S.num, S.usd, S.usd]
           .map((s) => ({ v: "", s }))]);
       heights.push(15);
     }
@@ -73,8 +62,6 @@ export function supplierSalesSheet(ctx, rows) {
       { f: `$L${line}/$I${line}`, s: S.num },
       { v: r.fobPc, t: "n", s: S.usd },
       { f: `$L${line}*N${line}`, s: S.usd },
-      { f: `IF(L${line}=0,0,Q${line}/L${line})`, s: S.rs },
-      { f: `O${line}*$Q$3`, s: S.inr },
     ]);
     if (!first) first = line;
     last = line;
@@ -87,16 +74,16 @@ export function supplierSalesSheet(ctx, rows) {
     { v: "", s: S.endL }, { v: "", s: S.endL }, { v: "", s: S.endL }, { v: "", s: S.endL },
     { v: "", s: S.endR }, { v: "TOTAL", s: S.tot },
     st("L", S.totV), st("M", S.totV), { v: "", s: S.num },
-    st("O", S.totUsd), { v: "", s: S.totRs }, st("Q", S.totInr),
+    st("O", S.totUsd),
   ] : []);
 
   return fitSheet({
     name: "Sales",
     rows: out,
     heights,
-    merges: ["A1:M1", "N1:O1", "A2:A3", "B2:B3", "E2:E3", "H2:I2", "J2:J3", "K2:K3", "L2:M2", "N2:O2", "P2:Q2"],
+    merges: ["A1:M1", "N1:O1", "A2:A3", "B2:B3", "E2:E3", "H2:I2", "J2:J3", "K2:K3", "L2:M2", "N2:O2"],
     widths: [9.140625, 9.140625, 13.42578125, 12.5703125, 13.42578125, 7.7109375, 8.5703125, 6, 6.140625,
-      25.140625, 14.28515625, 9.140625, 9.140625, 9.140625, 10.140625, 11.5703125, 13.42578125],
+      25.140625, 14.28515625, 9.140625, 9.140625, 9.140625, 10.140625],
     defaultColWidth: 9.140625,
     defaultRowHeight: 12.75,
     colStyle: { font: "ref", border: false, valign: "center" },
@@ -109,17 +96,13 @@ export function supplierSalesSheet(ctx, rows) {
 
 export const B_9 = (ctx) => {
   const rows = L(ctx);
-  const ex = exRate(ctx);
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const bandAt = bandOpener(rows, groups.length ? groups[0] : "");
+  const bandAt = bandOpener();
   const usd2 = (n) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const rs2 = (n) => `Rs. ${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const body = rows.map((r, ri) => {
     const it = r.it;
     const g = bandAt(r, ri);
     const open = g ? (`<tr class="band"><td></td><td></td>`
-      + `<td class="gd" colspan="2">${esc(g)}</td>${"<td></td>".repeat(13)}</tr>`) : "";
-    const perPc = r.pieces ? r.rbiTotal / r.pieces : 0;
+      + `<td class="gd" colspan="2">${esc(g)}</td>${"<td></td>".repeat(11)}</tr>`) : "";
     return `${open}<tr>
       <td class="c">${esc(r.range)}</td>
       <td class="po">${esc(poStack(r.pos)).replace(/\n/g, "<br>")}</td>
@@ -136,24 +119,21 @@ export const B_9 = (ctx) => {
       <td class="r" data-t="int" data-f="{qty}/{packbox}">${r.boxes}</td>
       <td class="r" data-t="usd" data-v="${r.fobPc}">${usd2(r.fobPc)}</td>
       <td class="r" data-t="usd" data-f="{qty}*{fobpc}">${usd2(r.fobTotal)}</td>
-      <td class="r" data-t="inr" data-v="${perPc}">${rs2(perPc)}</td>
-      <td class="r" data-t="inr" data-f="{fobtot}*${ex}">${wbRupee(r.rbiTotal)}</td>
     </tr>`;
   }).join("");
 
   const html = `<div class="title">SALES (Supplier)</div>
     <table class="wb">
       <tr class="sec po rule"><td colspan="13">PO NO. ${esc(poBannerList(ctx))}</td>
-        <td class="red c" colspan="2">${esc(ddmm(ctx.inv.date))}</td><td colspan="2"></td></tr>
+        <td class="red c" colspan="2">${esc(ddmm(ctx.inv.date))}</td></tr>
       <tr><th rowspan="2">SR. NO.</th><th rowspan="2">PO NO.</th><th>CODE</th><th>GD CODE</th><th rowspan="2">GL CODE</th>
         <th>SIZE</th><th>LENGTH</th><th colspan="2">PACKING</th>
         <th rowspan="2">DESCRIPTION</th><th rowspan="2">BAR CODES</th>
-        <th colspan="2">QUANTITY</th><th colspan="2">FOB/PC US$</th><th colspan="2">RBI REFERENCE</th></tr>
-      <tr class="hd2"><th class="gd" colspan="2">${esc(groups[0] || "")}</th>
+        <th colspan="2">QUANTITY</th><th colspan="2">FOB/PC US$</th></tr>
+      <tr class="hd2"><th class="gd" colspan="2">${esc(rows[0]?.blockHead || "")}</th>
         <th>MM / IN</th><th>MM</th><th>UNIT</th><th data-k="packbox">BOX</th>
         <th data-k="qty">PCS</th><th data-k="box">BOX</th>
-        <th data-k="fobpc">Unit</th><th data-k="fobtot">Total</th>
-        <th>RATE @ Rs.</th><th class="r" data-k="rbi">${wbRupee(ex)}</th></tr>
+        <th data-k="fobpc">Unit</th><th data-k="fobtot">Total</th></tr>
       ${body}
       <tr class="tot"><td class="o"></td><td class="o"></td><td class="o"></td><td class="o"></td><td class="o"></td>
         <td class="o"></td><td class="o"></td><td class="o"></td><td class="o"></td><td class="o"></td>
@@ -161,9 +141,7 @@ export const B_9 = (ctx) => {
         <td class="r" data-t="int" data-sum="qty">${sum(rows, "pieces")}</td>
         <td class="r" data-t="int" data-sum="box">${sum(rows, "boxes")}</td>
         <td></td>
-        <td class="r" data-t="usd" data-sum="fobtot">${usd2(sum(rows, "fobTotal"))}</td>
-        <td class="nb"></td>
-        <td class="r" data-t="inr" data-sum="rbi">${wbRupee(sum(rows, "rbiTotal"))}</td></tr>
+        <td class="r" data-t="usd" data-sum="fobtot">${usd2(sum(rows, "fobTotal"))}</td></tr>
     </table>`;
   return { name: "Sales_Supplier", html, sheet: supplierSalesSheet(ctx, rows) };
 };

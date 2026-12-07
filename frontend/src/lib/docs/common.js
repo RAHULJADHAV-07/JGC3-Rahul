@@ -282,20 +282,13 @@ export function withBlocks(ctx, rows) {
   return rows;
 }
 
-/* The supplier sheets (7, 8, 9) rule a band in above a row where the size
-   group changes — and where a block of the range opens (withBlocks), which
-   then heads the band with its own name ("… · M/F"). Returns the band's
-   label for a row, or null when the row carries straight on. `firstBand` is
-   the group the sheet's own header already names. */
-export function bandOpener(rows, firstBand) {
-  let band = firstBand;
-  return (r, i) => {
-    const g = String(r.it.group || "").trim();
-    const newBlock = !!r.blockHead && i > 0;
-    if (!newBlock && !(g && g !== band)) return null;
-    if (g) band = g;
-    return newBlock && !r.block.rest ? r.blockHead : (g || r.blockHead);
-  };
+/* The supplier sheets (7, 8, 9) rule a band in above a row where a block of
+   the range opens (withBlocks) and head it with the block's name ("… · M/F").
+   The old size bands (15 MM (1/2"), 20 MM (3/4") …) are no longer printed
+   (V-7.13.0). Returns the band's label for a row, or null when the row carries
+   straight on. The first row's block is named in the sheet's own header. */
+export function bandOpener() {
+  return (r, i) => (r.blockHead && i > 0 ? r.blockHead : null);
 }
 
 /* The same heading on a hand-built worksheet: the label boxed across the
@@ -2728,8 +2721,17 @@ export const FOOT_PT = 11;
 export const forLine = (b) => `FOR ${b.name || ""}${b.brand ? ` T/A ${b.brand}` : ""}`.toUpperCase();
 
 /* The month the goods are due — their form names it, in capitals. */
-export const deliveryMonth = (ctx) => (ctx.inv.date
-  ? new Date(ctx.inv.date).toLocaleDateString("en-GB", { month: "long", year: "numeric" }).toUpperCase() : "");
+/* The month the proforma promises delivery in (V-7.13.0), from the proforma's
+   own date (else the invoice's): dated up to the 20th it is that month, after
+   the 20th the next — 20.12.2026 is DECEMBER 2026, 21.12.2026 JANUARY 2027. */
+export function deliveryMonthOf(date) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(date || ""));
+  if (!m) return "";
+  let y = Number(m[1]), mo = Number(m[2]) - 1;
+  if (Number(m[3]) > 20) { mo += 1; if (mo > 11) { mo = 0; y += 1; } }
+  return `${MONTHS[mo]} ${y}`;
+}
+export const deliveryMonth = (ctx) => deliveryMonthOf(proformaDateOf(ctx));
 
 /* What one line is priced at: per piece as quoted, or per hundred. */
 export const proformaRate = (r) => (fobModeOf(r.it) === "piece" ? r.fobPc : r.fobPc * 100);
@@ -3151,7 +3153,8 @@ export const PL_P2_TOP = 26;                  // page 2's first goods line — 2
    smaller. Column F is a shade wider in the item-wise book. */
 export const PL_FORMS = {
   19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true },
-  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", breakup: false },
+  // The item-wise list prints the pipes' LEN (MM) as the list book does (V-7.13.0).
+  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", breakup: false, pipeLen: true },
   /* 32 · the buyer's copy of the list. The same frame as 19, headed with the
      buyer's own run of orders as 20 is, the goods under the trade names the
      buyer's papers use, no break-up of the weights at the foot — and signed and
@@ -3352,7 +3355,8 @@ export const boxDims = (it) => {
 export const PL20_TABS = [
   {
     name: "Risers", keys: ["mxm", "mxf"], scale: 74, fitH: 0, labelCols: 2,
-    band: (r) => String(r.it.group || "").trim(),
+    // Banded by the block (Groups & order — BST, M/F), no longer by size (V-7.13.0).
+    band: (r) => r.block?.label || "",
     cols: [
       { h: "CODE", sub: "", w: 15.6640625, get: (r) => r.it.code, s: dtCodeL },
       { h: "GD CODE", sub: "", w: 14.6640625, get: (r) => r.it.gd, s: dtCodeL },
@@ -3441,6 +3445,8 @@ export function detailGroups(tab, rows) {
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(r);
   });
+  // A tab that is all one band needs no heading.
+  if (by.size < 2) return [{ label: "", rows }];
   return [...by.entries()].map(([label, list]) => ({ label, rows: list }));
 }
 
