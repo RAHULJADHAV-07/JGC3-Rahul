@@ -10,7 +10,7 @@ export const RELEASES = [
     version: "7.13.0",
     date: "2026-12-07",
     notes: [
-      "Suppliers' Reports → Sales: the RBI REFERENCE columns (RATE @ Rs. and the rupee total) are gone — the sheet ends at FOB/PC US$. The preview, PDF, Word and Excel all match.",
+      "Sales (PO Reports) and Suppliers' Reports → Sales: the RBI REFERENCE columns (RATE @ Rs. and the rupee total) are gone — the sheet ends at the FOB total, on the PP and GRN sheets alike. The preview, PDF, Word and Excel all match.",
       "Suppliers' Reports → Packing, Purchase and Sales, and the item-wise packing list's Risers sheet: the size bands (15 MM (1/2\"), 20 MM (3/4\") …) are no longer printed between the lines. Only the group headings from Groups & order (e.g. BST, M/F) remain.",
       "Proforma invoice: the shipment month follows the proforma's date. Dated up to the 20th, it is that month; after the 20th, the next month (30.11.2026 → DECEMBER 2026).",
       "Packing list item-wise: the PP extruded pipes have a LEN (MM) column, as the packing list does.",
