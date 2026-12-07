@@ -11,7 +11,7 @@
    documents themselves live one to a file beside this one; lib/docs/index.js
    gathers them into the registry the app asks by number. */
 
-import { ADDR_ASPECT, LOGO_SRC, SIGN_SRC, STAMP_SRC, imgTag, logoImage, primeLogo, signImage, stampImage } from "../logo.js";
+import { ADDR_ASPECT, HEAD27_ASPECT, HEAD27_SRC, LOGO_SRC, SIGN_ASPECT, SIGN_SRC, STAMP_ASPECT, STAMP_SRC, head27Image, imgTag, logoImage, primeLogo, signImage, stampImage } from "../logo.js";
 import { colLetter, fontCss } from "../xlsx.js";
 import { calibriLines, calibriRunLines } from "../calibri.js";
 import { boreMm } from "../sequence.js";
@@ -1784,36 +1784,72 @@ export function despatchTable(ctx, arr) {
     if (!g) groups.push(g = { key, rows: [], name: r.block?.rest ? "" : String(r.block?.name || "").trim() });
     g.rows.push(r);
   });
-  const rows = groups.map((g) => {
-    const nos = runsOf(g.rows);
-    return [g.name || ewGoods(g.rows), String(sum(g.rows, "boxes")), nos ? [mark, `Nos.: ${nos}`].filter(Boolean).join(" ") : ""];
-  }).filter((r) => r[1] !== "0" || r[2]);
-  return { rows, total: ["Total", String(sum(arr, "boxes")), ""] };
+  /* Each group's own figures as well, for the pickup letter (11A): its
+     gross weight and its volume beside the packages and the numbers. */
+  const kept = groups.map((g) => ({
+    item: g.name || ewGoods(g.rows), boxes: sum(g.rows, "boxes"), mark, nos: runsOf(g.rows),
+    gross: sum(g.rows, "grossTotal"), vol: sum(g.rows, "volTotal"),
+  })).filter((g) => g.boxes || g.nos);
+  const rows = kept.map((g) => [g.item, String(g.boxes), g.nos ? [mark, `Nos.: ${g.nos}`].filter(Boolean).join(" ") : ""]);
+  return { rows, total: ["Total", String(sum(arr, "boxes")), ""], groups: kept };
 }
 
 /* The letterhead itself — the name in Centaur maroon with the mark against the
    right margin, the rule in the house red, and the contact strip along the
    foot. Both letters in the library are printed on it. */
-export const letterheadBlock = (E) => `<table class="dlhead"><tr>
+export const letterheadBlock = (E) => (HEAD27_SRC
+  /* Their own printed letterhead (V-7.13.0) — the scan every letter of theirs
+     is headed with (Docs/Jaikvin Process/Numbering/11, 14, 15, 16, 27), the
+     name in red capitals over MERCHANT EXPORTERS, the mark against the right
+     margin — across the width of the text, then the red rule. */
+  ? `<div class="vghead">${imgTag(HEAD27_SRC, "vghimg lhimg")}</div><div class="rule"></div>`
+  : `<table class="dlhead"><tr>
       <td><div class="brand">${esc(E.name)}</div><div class="sub">${esc(E.sub || "Merchant Exporters")}</div></td>
       <td class="lg">${imgTag(LOGO_SRC)}</td></tr></table>
-    <div class="rule"></div>`;
+    <div class="rule"></div>`);
 
+/* Their contact strip, line for line as the printed letterhead sets it
+   (Numbering/11, 14–16): the telephone against the right margin, the IEC a
+   line down on the left, the mail a line further on the right, the GSTIN
+   under the IEC, and the address the last line, right. */
 export const letterFootBlock = (E) => `<div class="dlfootwrap"><div class="rule"></div>
-    <table class="dlfoot"><tr>
-      <td><div>${esc(E.iec)}</div><div class="b">${esc(E.gstin)}</div></td>
-      <td class="r"><div>+91-${esc(E.tel)}</div><div class="b">${esc(E.email)}</div><div>${esc(E.addr)}</div></td>
-    </tr></table></div>`;
+    <table class="dlfoot">
+      <tr><td></td><td class="r">+91-${esc(E.tel)}</td></tr>
+      <tr><td>${esc(E.iec)}</td><td></td></tr>
+      <tr><td></td><td class="r b">${esc(E.email)}</td></tr>
+      <tr><td class="b">${esc(E.gstin)}</td><td></td></tr>
+      <tr><td colspan="2" class="r">${esc(E.footAddr || E.addr)}</td></tr>
+    </table></div>`;
+
+/* Where the signature block and the stamp stand on each kind of letter,
+   measured off the client's own copies: [mm from the left of the text, mm
+   across]. The block reads "For M/s. … Proprietor- …" itself, so it takes the
+   place of the typed lines.
+     std    — the block at the left, the stamp to its right, over the date
+              (Numbering/14 SCOMET; also 16A and the despatch letter, 11).
+     sdf    — the stamp after the date and the block after "Signature :",
+              both on the date line (Numbering/15).
+     rodtep — the same two, standing over the date line (Numbering/16). */
+export const SIGN_LAYOUTS = {
+  std: { sign: [3.5, 52], stamp: [86.6, 24] },
+  sdf: { stamp: [53, 24], sign: [121, 62], inline: true },
+  rodtep: { stamp: [54, 24.7], sign: [112.7, 62] },
+};
+const layOf = (lay) => SIGN_LAYOUTS[lay] || SIGN_LAYOUTS.std;
+const sgHigh = (k, w) => w / (k === "sign" ? SIGN_ASPECT : STAMP_ASPECT);
+const sgTall = (L) => Math.max(...Object.entries(L).filter(([k]) => k !== "inline").map(([k, [, w]]) => sgHigh(k, w)));
+
+/* The date line under a declaration (15, 16): "Date", its colon and the
+   date, then "Signature :", at the stops their copies type them at. */
+const SG_STOPS_MM = [13.4, 12, 63.6, 26];
+export const signDateHtml = (ctx) => `<p class="sgdate">${["Date", ":", ddmm(ctx.inv.date), "Signature"]
+  .map((t, i) => `<span style="width:${SG_STOPS_MM[i]}mm">${esc(t)}</span>`).join("")}<span>:</span></p>`;
 
 /* Both letters that end this way — the undertaking, then the signature over
-   the printed name, then the date and the space for the signature itself.
-   Laid as the page lays them (doc15.js · letterSignBlock): the two typed lines
-   together a good space under the text, then the date line. */
-export function letterSignRows(G, ctx, E, { dated = true, signed = false, order = "sign-stamp" } = {}) {
-  /* By air the declarations go out signed and stamped, as the client's own
-     copies do (Docs/JG_Air_Docs) — the scanned block already reads "For M/s.
-     … Proprietor- …", so it stands in for the typed lines. */
-  const sg = signed ? letterSignImages(G, { order }) : null;
+   the printed name, then the date and the space for the signature itself. */
+export function letterSignRows(G, ctx, E, { dated = true, signed = false, lay = "std" } = {}) {
+  const L = layOf(lay);
+  const sg = signed ? letterSignImages(G, { lay }) : null;
   if (!sg) {
     G.gap(DL_SIGN_GAP);
     G.row([[6, { v: `For M/s. ${E.name}`, s: DL.body }]]);
@@ -1822,53 +1858,99 @@ export function letterSignRows(G, ctx, E, { dated = true, signed = false, order 
   }
   // A letter dated at its head (16A) is signed without the date line.
   if (dated) {
-    G.row([[6, { v: `Date   :   ${ddmm(ctx.inv.date)}        Signature   :`, s: DL.body }]]);
-    G.gap();
+    signDateRow(G, ctx);
+    if (!(sg && L.inline)) G.gap();
   }
   return sg;
 }
 
-/* The space the page leaves over the typed signature lines: the paragraph's
-   16px under it and .dl.a4 .sign's 64px over them, in points. The A4 page is a
-   flex column, so the two add rather than collapse into one. */
+/* The date line on the worksheet: "Date" in the narrow first column, the
+   colon at the head of the next with the date a stop further on, and
+   "Signature :" set in from the fourth, as near the page's stops as the
+   grid allows. */
+function signDateRow(G, ctx) {
+  const pt = G.t12 || !G.a4 ? 12 : 11;
+  const spacePx = 0.226 * pt * (96 / 72);
+  const pad = " ".repeat(Math.max(1, Math.round((SG_STOPS_MM[1] * 96 / 25.4 - 6) / spacePx)));
+  G.row([[1, { v: "Date", s: DL.body }], [2, { v: `:${pad}${ddmm(ctx.inv.date)}`, s: DL.body }],
+    [3, { v: "Signature   :", s: { ...DL.body, indent: 2 } }]]);
+}
+
+/* The space the page leaves over the typed signature lines. */
 export const DL_SIGN_GAP = 12 + 48;
 
-/* The signature block and the stamp on a declaration, sized as they stand on
-   the client's air copies: the block about 1¾ inches across, the stamp about
-   ¾ of an inch round. EMU, 914400 to the inch. */
+/* The block and the stamp at the size their air copies carry them, for the
+   forms that are not letters (13). EMU, 914400 to the inch. */
 export const DL_SIGN_CX = 1600200;
 export const DL_STAMP_CX = 685800;
 const EMU_PX = 9525;
+const MM_EMU = 914400 / 25.4;
 
-/* Leaves a row clear for the two scans and returns them placed in it as the
-   page sets them (.dl .sgrow): side by side, 48px apart, centred on each
-   other, in the order given. Each carries `x`, its distance in pixels from the
-   left of the text, which letterSheet turns into a column and an offset. Null
-   while the scans have not arrived, and the caller types the lines instead. */
-export function letterSignImages(G, { order = "sign-stamp" } = {}) {
-  const sign = signImage(DL_SIGN_CX);
-  if (!sign) return null;
-  const stamp = stampImage(DL_STAMP_CX);
-  const pics = (order === "stamp-sign" ? [stamp, sign] : [sign, stamp]).filter(Boolean);
-  const tall = Math.max(...pics.map((p) => p.cy));
-  G.gap(12 + 13.5);                               // 16px under the text, the row's 18px over
+/* Leaves rows clear for the two scans and returns them placed in them as the
+   page sets them (signedHtml). Each carries `x`, its distance in pixels from
+   the left of the text, which letterSheet turns into a column and an offset;
+   a scan the page lets run into the right margin is drawn back inside the
+   last column, a worksheet printing nothing beyond it. Null while the scans
+   have not arrived, and the caller types the lines instead. For a layout on
+   the date line (sdf) the scans stand on the row the caller adds next. */
+export function letterSignImages(G, { lay = "std" } = {}) {
+  const L = layOf(lay);
+  if (!signImage(1)) return null;
+  const textMm = 172;
+  const tallPt = sgTall(L) * 72 / 25.4;
+  const line = G.t12 || !G.a4 ? DL_LINE_PT : A4_LINE_PT;
+  G.gap(DL_LINE_PT);                              // a blank line under the text
   const row = G.rows.length;
-  G.gap(tall / 12700);
-  G.gap(6);                                       // and its 8px under
-  let x = 0;
-  return pics.map((p) => {
-    const at = { ...p, x, row, rowOff: Math.round((tall - p.cy) / 2) };
-    x += p.cx / EMU_PX + 48;
-    return at;
-  });
+  const tallEmu = Math.round(tallPt * 12700);
+  if (L.inline) G.gap(Math.max(1, tallPt - line));
+  else { G.gap(tallPt); G.gap(4); }
+  return Object.entries(L).filter(([k]) => k !== "inline").map(([k, [xMm, wMm]]) => {
+    const cx = Math.round(wMm * MM_EMU);
+    const p = k === "sign" ? signImage(cx) : stampImage(cx);
+    if (!p) return null;
+    const x = Math.min(xMm, textMm - wMm) * 96 / 25.4;
+    // On the date line the scans stand on its foot; over it, centred on each other.
+    const rowOff = L.inline ? tallEmu - p.cy : Math.round((tallEmu - p.cy) / 2);
+    return { ...p, x, row, rowOff: Math.max(0, rowOff) };
+  }).filter(Boolean);
 }
 
-/* The same pair on the page. Empty while the scans are still loading. */
-export const signedHtml = (order = "sign-stamp") => {
+/* The same pair on the page, placed as the layout says; for one on the date
+   line (sdf) the date line itself is given, and set at the foot of the scans.
+   Empty while the scans are still loading. */
+export const signedHtml = (lay = "std", line = "") => {
   if (!SIGN_SRC) return "";
-  const sign = imgTag(SIGN_SRC, "sgsig"), stamp = imgTag(STAMP_SRC, "sgstp");
-  return `<div class="sgrow">${order === "stamp-sign" ? stamp + sign : sign + stamp}</div>`;
+  const L = layOf(lay);
+  const tall = sgTall(L);
+  const pics = Object.entries(L).filter(([k]) => k !== "inline").map(([k, [x, w]]) => {
+    const pos = L.inline ? "bottom:0" : `top:${((tall - sgHigh(k, w)) / 2).toFixed(2)}mm`;
+    return imgTag(k === "sign" ? SIGN_SRC : STAMP_SRC, k === "sign" ? "sgsig" : "sgstp", `left:${x}mm;width:${w}mm;${pos}`);
+  }).join("");
+  return L.inline
+    /* The date line follows the box and is drawn up onto its foot (download.js
+       · .sgon), so a word processor keeps it as text under the pictures. */
+    ? `<div class="sgbox inline" style="height:${tall.toFixed(2)}mm">${pics}</div><div class="sgon">${line}</div>`
+    : `<div class="sgbox" style="height:${tall.toFixed(2)}mm">${pics}</div>${line}`;
 };
+
+/* A letter's close: "Yours faithfully," then the signature and the stamp —
+   or, while the scans have not arrived, the typed lines with room to sign. */
+export const signedLetterClose = (E, who = "Proprietor") => {
+  const sg = signedHtml("std");
+  return sg ? `<p class="yf">Yours faithfully,</p>${sg}`
+    : `<p>Yours faithfully,<br>For ${esc(E.name)},</p><p class="sign">${esc(who)}</p>`;
+};
+
+/* The same on the worksheet: the scans placed, or the typed lines. */
+export function signedLetterRows(G, E, who = "Proprietor") {
+  G.row([[6, { v: "Yours faithfully,", s: DL.body }]]);
+  const sg = letterSignImages(G, { lay: "std" });
+  if (sg) return sg;
+  G.row([[6, { v: `For ${E.name},`, s: DL.body }]]);
+  G.gap(28.5);
+  G.row([[6, { v: who, s: DL.body }]]);
+  return undefined;
+}
 
 const despatchTableHtml = (ctx, arr) => {
   const { rows, total } = despatchTable(ctx, arr);
@@ -1893,8 +1975,9 @@ export function despatch11Block(ctx, sid, arr) {
   return `<div class="dl pg"><div class="pgbody">
     ${letterheadBlock(E)}
 
-    <!-- The reference and the date are left for the client to write in. -->
-    <div class="ref">&nbsp;<br>&nbsp;</div>
+    <!-- The client's letter number and date (Numbering/11), as typed on the
+         shipment; left clear to be written in when they have not been. -->
+    <div class="ref">${esc(airLetterHead(ctx, "di")[0]) || "&nbsp;"}<br>${esc(airLetterHead(ctx, "di")[1]) || "&nbsp;"}</div>
     <p class="to">${to}</p>
     <p class="refline"><span class="k">Ref</span>&nbsp;&nbsp;&nbsp;Our Export Order ${esc(poBannerList(ctx))}</p>
     <p class="b">DESPATCH DATE: ${esc(LETTER_DAY(ctx.inv.date))}</p>
@@ -1912,8 +1995,9 @@ export function despatch11Block(ctx, sid, arr) {
 
     <p>We hope the matter is clear and awaiting your early response.&nbsp; Upon dispatch of the goods send us your Invoice.</p>
     <p>Thanking you,</p>
-    <p>Yours faithfully,<br>For ${esc(E.name)},</p>
-    <p class="sign">Proprietor</p>
+    <!-- Signed and stamped (V-7.13.0): the scanned block reads "For M/s. …
+         Proprietor- …", so it stands in for the typed lines. -->
+    ${signedLetterClose(E)}
 
     </div>
     ${letterFootBlock(E)}
@@ -1966,13 +2050,26 @@ const PX_PT = 0.75;
 const LOGO_PX = 86;
 const LOGO_ASPECT = 172 / 165;
 
-export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4 } = {}) {
+export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4, t12 = false } = {}) {
   G.a4 = a4;
+  // A declaration typed at 12pt (15, 16) rather than 11 (14, 16A).
+  G.t12 = t12;
   // The contact strip pinned to the foot of the page.
   G.pin = pin;
   // A letter laid line by line, as the page lays it (layLetter).
   G.flow = flow;
   const w = G.width || 6;
+  /* Their scanned letterhead across the text (V-7.13.0), as the page has it
+     (letterheadBlock); letterSheet anchors it. The typeset head stands in
+     while the scan has not arrived. */
+  const textPx = a4 ? A4_TEXT_PX : DL_TEXT_PX;
+  const head = head27Image(Math.round(textPx * EMU_PX));
+  if (head) {
+    G.headImg = { ...head, row: G.rows.length, rowOff: 0, x: 0, cropR: 0.32 };
+    G.row([[w, { v: "", s: DL.rule }]], (textPx / HEAD27_ASPECT + 5) * PX_PT);
+    G.gap(9);
+    return;
+  }
   G.row([[w - 2, { v: E.name, s: DL.brand }], [2, { v: "", s: DL.brand }]], 36);
   G.row([[w - 2, { v: E.sub || "Merchant Exporters", s: DL.sub }], [2, { v: "", s: DL.sub }]], 19);
   /* The rule is drawn 6px under the mark's line — the mark stands on the
@@ -1986,7 +2083,8 @@ export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4 } = {}) {
    lines 6px apart at the page's line height for 9pt type. */
 export function letterFootRows(G, E) {
   // The page's line for 9pt type; a sheet set closer (27) says its own.
-  const line = 9 * (G.footLh || (G.a4 ? 1.6 : 1.45));
+  // Their strip runs 13.4pt a line (11pt type on Calibri's own line).
+  const line = 11 * (G.footLh || 1.22);
   const w = G.width || 6, half = Math.ceil(w / 2);
   // Where the foot starts, so an A4 letter can push it down to the page's end.
   G.footAt = G.rows.length;
@@ -1994,11 +2092,12 @@ export function letterFootRows(G, E) {
   // other letters the last paragraph's 10px.
   G.gap(G.a4 ? 28 : 3);
   G.row([[w, { v: "", s: DL.rule }]], 4.5);
-  G.row([[half, { v: E.iec, s: DL.foot }], [w - half, { v: `+91-${E.tel}`, s: DL.footR }]], 9 + line);
-  G.row([[half, { v: E.gstin, s: DL.footB }], [w - half, { v: E.email, s: DL.footRB }]], 4.5 + line);
-  /* The address is longer than the half-row it sits in on paper, so it takes
-     the width of the sheet; at 9pt it is well inside it on one line. */
-  G.row([[w, { v: E.addr, s: DL.footR }]], 4.5 + line);
+  // Line for line as the page sets it (letterFootBlock).
+  G.row([[half, { v: "", s: DL.foot }], [w - half, { v: `+91-${E.tel}`, s: DL.footR }]], 6 + line);
+  G.row([[half, { v: E.iec, s: DL.foot }], [w - half, { v: "", s: DL.footR }]], line);
+  G.row([[half, { v: "", s: DL.foot }], [w - half, { v: E.email, s: DL.footRB }]], line);
+  G.row([[half, { v: E.gstin, s: DL.footB }], [w - half, { v: "", s: DL.footR }]], line);
+  G.row([[w, { v: E.footAddr || E.addr, s: DL.footR }]], line);
 }
 
 /* The declarations (14, 15, 16, 16A) are whole A4 pages on screen
@@ -2012,28 +2111,37 @@ export function letterFootRows(G, E) {
    calibri.js) and each line takes a row at the page's spacing — set to both
    margins, as the page sets them, all but the last. */
 const A4_FONT = { base: "a4", letb: "a4b", letu: "a4u", letbu: "a4bu" };
-const A4_LINE_PT = 19.2;     // 12pt at line-height 1.6
-const A4_GAP_PT = 12;        // the 16px between paragraphs
+/* Their copies are typed 11pt, 14.5pt a line, a blank line between
+   paragraphs (Numbering/14) — or 12pt on Calibri's own 14.65pt line (15, 16). */
+const A4_LINE_PT = 14.5;
+const A4_GAP_PT = 14.5;
 /* How each kind of letter sets its type: the A4 declarations as above, the
    rest (11) at the library's 10.5pt on a 1.45 line, 10px between paragraphs. */
-const A4_SET = { pt: 12, line: A4_LINE_PT, gap: A4_GAP_PT, fonts: A4_FONT, bold: "a4b" };
-const DL_SET = { pt: 10.5, line: 10.5 * 1.45, gap: 7.5, fonts: {}, bold: "letb" };
+const A4_SET = { pt: 11, line: A4_LINE_PT, gap: A4_GAP_PT, fonts: A4_FONT, bold: "a4b" };
+/* The despatch instruction (11) is typed at 12pt on Calibri's own line, a
+   blank line's worth between paragraphs, as Numbering/11 is (V-7.13.0). */
+const DL_FONT = { base: "d12", letb: "d12b", letu: "d12u", letbu: "d12bu" };
+const DL_LINE_PT = 14.65;
+const DL_SET = { pt: 12, line: DL_LINE_PT, gap: DL_LINE_PT, fonts: DL_FONT, bold: "d12b" };
+const A4_SET12 = { ...DL_SET };
+const setOf = (G) => (G.a4 ? (G.t12 ? A4_SET12 : A4_SET) : DL_SET);
 const MAX_ROW_PT = 409;
 const MM_IN = 1 / 25.4;
-const A4_MARGINS = { left: 16 * MM_IN, right: 16 * MM_IN, top: 14 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
+// Typed 19mm in from either side, as their letters are (V-7.13.0).
+const A4_MARGINS = { left: 19 * MM_IN, right: 19 * MM_IN, top: 8 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
 // The page's height inside those margins, a few points short so the foot can
 // never be pushed over onto a second sheet.
-const A4_BODY_PT = (297 - 14 - 10) * 72 * MM_IN - 2;
+const A4_BODY_PT = (297 - 8 - 10) * 72 * MM_IN - 2;
 /* The column widths, in Excel's units of 7px: the instructions' number column
    at the page's 50px, the text over the rest of the 178mm. */
-const A4_TEXT_PX = 178 * 96 * MM_IN;
+const A4_TEXT_PX = 172 * 96 * MM_IN;
 const A4_W = [50 / 7, ...Array(5).fill((A4_TEXT_PX - 50) / 5 / 7)];
 // The other letters print inside .jg-doc's 10mm all round.
-const DL_TEXT_PX = 190 * 96 * MM_IN;
+const DL_TEXT_PX = A4_TEXT_PX;
 const DL_W = [48 / 7, ...Array(5).fill((DL_TEXT_PX - 48) / 5 / 7)];
 // The page inside them, for a letter pinned to it (11), a little short.
-const DL_BODY_PT = (297 - 20) * 72 * MM_IN - 4;
-const DL_MARGINS = { left: 10 * MM_IN, right: 10 * MM_IN, top: 10 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
+const DL_BODY_PT = (297 - 18) * 72 * MM_IN - 4;
+const DL_MARGINS = A4_MARGINS;
 
 // The masthead keeps its own faces and rows.
 const DL_HEAD = new Set(["brandL", "brandsL"]);
@@ -2160,12 +2268,15 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
   const W = widths
     ? widths.map((w) => (w * textPx) / widths.reduce((a, b) => a + b, 0) / 7)
     : a4 ? A4_W : DL_W;
-  const laid = G.flow ? layLetter(G, W, a4 ? A4_SET : DL_SET)
+  const T = setOf(G);
+  const laid = G.flow ? layLetter(G, W, T)
     : { rows: G.rows, heights: G.heights, merges: G.merges, footAt: G.footAt, rowOf: (i) => i };
-  const pics = (images || []).map((im) => placeX({ ...im, row: laid.rowOf(im.row) }, W));
+  const pics = [...(G.headImg ? [G.headImg] : []), ...(images || [])]
+    .map((im) => placeX({ ...im, row: laid.rowOf(im.row) }, W));
 
-  // The mark against the right margin, level with the top of the name.
-  const mark = withMark ? logoImage() : null;
+  // The mark against the right margin, level with the top of the name — part
+  // of the scanned letterhead when that heads the letter.
+  const mark = withMark && !G.headImg ? logoImage() : null;
   let off = LOGO_PX, col = W.length - 1;
   while (col > 0 && off > W[col] * 7) { off -= W[col] * 7; col -= 1; }
   const logo = mark ? {
@@ -2179,18 +2290,19 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
     merges: laid.merges,
     heights: laid.heights,
     widths: W,
-    defaultRowHeight: a4 ? A4_LINE_PT : 14.25,
-    colStyle: { font: a4 ? "a4" : "base", border: false, valign: "top" },
+    defaultRowHeight: a4 || G.flow ? T.line : 14.25,
+    colStyle: { font: a4 || G.flow ? T.fonts.base : "base", border: false, valign: "top" },
     image: logo,
     images: pics,
     page: {
       // A letter is one page across, and an A4 declaration one page in all:
       // should Excel's type run a shade larger than reckoned, the page shrinks
       // to fit rather than spilling the foot over.
-      paper: 9, orientation: "portrait", fit: true, fitW: 1, fitH: a4 ? 1 : 0,
+      // A letter pinned to its page (11, 11A) is kept to it as well.
+      paper: 9, orientation: "portrait", fit: true, fitW: 1, fitH: a4 || G.pin ? 1 : 0,
       margins: a4 ? A4_MARGINS : DL_MARGINS,
     },
-  }, a4 ? { widen: false, linePt: A4_LINE_PT, charScale: 10.5 / 12 }
+  }, a4 ? { widen: false, linePt: T.line, charScale: 10.5 / T.pt }
     : { widen: false, linePt: linePt || DL_SET.line, charScale: charScale || 1 });
   // The scans sit in the rows under the sign-off; the space is found below them.
   const below = Math.max(0, ...pics.map((im) => im.row + 2));
@@ -2201,7 +2313,7 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
 }
 
 /* The addressee block both forms of the letter open with. */
-function despatchTo(sp) {
+export function despatchTo(sp) {
   const [addr1, addr2] = ewAddr(sp.addr);
   const place = String(sp.place || "");
   const named = place && addr2.toLowerCase().includes(place.toLowerCase());
@@ -2271,8 +2383,7 @@ export function despatch11AirBlock(ctx, sid) {
     </table>
     <p>${esc(AIR_DESPATCH_CLOSE)}</p>
     <p>Thanking you,</p>
-    <p>Yours faithfully,<br>For ${esc(E.name)},</p>
-    <p class="sign">${esc(SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "))}</p>
+    ${signedLetterClose(E, SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "))}
     </div>
     ${letterFootBlock(E)}
   </div>`;
@@ -2310,12 +2421,9 @@ export function despatch11AirSheet(ctx, sid) {
   gap();
   line("Thanking you,");
   gap();
-  line("Yours faithfully,");
-  line(`For ${E.name},`);
-  gap(28.5);
-  line(SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "));
+  const sg = signedLetterRows(G, E, SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "));
   letterFootRows(G, E);
-  return letterSheet("Despatch", G);
+  return letterSheet("Despatch", G, undefined, sg);
 }
 
 export function despatch11Sheet(ctx, sid, arr) {
@@ -2337,9 +2445,8 @@ export function despatch11Sheet(ctx, sid, arr) {
   // Spaced as the page spaces it (download.js · .dl), as the air letter is.
   const blank = () => row([[6, { v: "", s: DL.body }]], DL_SET.line);
 
-  // The reference and the date are left for the client to write in.
-  blank();
-  blank();
+  // The client's letter number and date, or room to write them in.
+  airLetterHead(ctx, "di").forEach((l) => (l ? line(l) : blank()));
   gap(10.5);
   to.forEach((l) => line(l));
   gap(10.5);
@@ -2373,13 +2480,10 @@ export function despatch11Sheet(ctx, sid, arr) {
   gap();
   line("Thanking you,");
   gap();
-  line("Yours faithfully,");
-  line(`For ${E.name},`);
-  gap(28.5);
-  line("Proprietor");
+  const sg = signedLetterRows(G, E);
 
   letterFootRows(G, E);
-  return letterSheet("Despatch", G);
+  return letterSheet("Despatch", G, undefined, sg);
 }
 
 /* One despatch instruction per supplier — for the split download. */
@@ -2477,7 +2581,8 @@ export function evd13Rows(ctx) {
   const R = (...cells) => ({ cells });
   const GAP = { gap: true };
   const tick = (on) => [1, on ? "X" : "", "x"];
-  const signedEvd = !!(airOf(ctx) && SIGN_SRC);
+  // Stamped and signed on every copy, sea as well as air (V-7.13.0).
+  const signedEvd = !!SIGN_SRC;
 
   return [
     R([24, "ANNEXURE-A", "t"]),
@@ -4193,9 +4298,16 @@ const SUP_ALIGN = { c: "center", r: "right", l: "left" };
 export function supStyle(spec) {
   const [edges, ...flags] = String(spec).split(" ");
   const align = flags.map((f) => SUP_ALIGN[f]).find(Boolean);
+  /* `h`: a goods line, ruled solid down its columns and in hairline between
+     the lines, as their sheet rules it — an edge named outright stays solid. */
+  const e = edges === "-" ? "" : edges;
+  const hair = flags.includes("h") && {
+    l: e.includes("l") ? "thin" : "", r: e.includes("r") ? "thin" : "",
+    t: e.includes("t") ? "thin" : "hair", b: e.includes("b") ? "thin" : "hair",
+  };
   return {
     font: flags.includes("b") ? "calb" : "cal",
-    border: edges === "-" ? false : edges,
+    border: hair || (edges === "-" ? false : edges),
     valign: "bottom",
     ...(flags.includes("s") ? { shrink: true } : {}),
     ...(align ? { align } : {}),
@@ -4215,18 +4327,24 @@ function supBand(ctx, band, R) {
       [1, "PCS", "lrtb b c"], [1, "NAME", "lrtb b c"],
       [1, "DISTRICT", "lrtb b c"], [1, "GSTIN", "lrtb b c"], [1, "NO", "lrtb b c"],
       [1, "", "lrtb b c"]),
-    ...band.rows.map((r) => R(
-      [2, r.it.code || "", "lrtb"],
-      // Their sheet writes the count plainly, without a separator.
-      [1, String(r.pieces), "lrtb c"],
-      [1, r.sup.name ? `M/s. ${r.sup.name}` : "", "lrtb"],
-      [1, (r.sup.place || "").toUpperCase(), "lrtb"],
-      [1, r.sup.gstin || "", "lrtb"],
-      /* The supplier's own tax invoice against this shipment, and its date —
-         as Shipment details → step 1 records them for each supplier
-         (V-7.12.0). Blank until they are. */
-      [1, supInvoiceOf(ctx, r.supId).no, "lrtb"], [1, supInvoiceOf(ctx, r.supId).date, "lrtb"],
-    )),
+    /* The goods lines solid down the columns and hairline between them, the
+       last closing the band solid; the supplier in capitals and the date as
+       "04-MAY-26", as their sheet types them (Numbering/23, V-7.13.0). */
+    ...band.rows.map((r, i, all) => {
+      const ed = i === all.length - 1 ? "lrb" : "lr";
+      return R(
+        [2, r.it.code || "", `${ed} h l`],
+        // Their sheet writes the count plainly, without a separator.
+        [1, String(r.pieces), `${ed} h c`],
+        [1, r.sup.name ? `M/s. ${String(r.sup.name).toUpperCase()}` : "", `${ed} h l`],
+        [1, (r.sup.place || "").toUpperCase(), `${ed} h l`],
+        [1, r.sup.gstin || "", `${ed} h l`],
+        /* The supplier's own tax invoice against this shipment, and its date —
+           as Shipment details → step 1 records them for each supplier
+           (V-7.12.0). Blank until they are. */
+        [1, supInvoiceOf(ctx, r.supId).no, `${ed} h l`], [1, dMonY(supInvoiceOf(ctx, r.supId).date), `${ed} h l`],
+      );
+    }),
     { cells: [[8, "", "-"]] },
   ];
 }
@@ -4237,6 +4355,13 @@ function supBand(ctx, band, R) {
    saved with them, a supplier on this invoice reads this invoice's own number
    and date — what step 1 starts them at (V-7.12.1); one cleared there stays
    blank. */
+// "04.05.2026" → "04-MAY-26".
+const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const dMonY = (d) => {
+  const m = /^(\d{2})\.(\d{2})\.(\d{2})(\d{2})$/.exec(String(d || ""));
+  return m ? `${m[1]}-${MON3[Number(m[2]) - 1]}-${m[4]}` : String(d || "");
+};
+
 export function supInvoiceOf(ctx, sid) {
   const inv = ctx.inv || {};
   const v = (inv.vehicles || {})[sid] || {};
@@ -5104,7 +5229,8 @@ export function ltbStyle(spec) {
   const [edges, ...flags] = String(spec).split(" ");
   const align = flags.map((f) => LTB_ALIGN[f]).find(Boolean);
   return {
-    font: flags.includes("b") ? "refb" : "ref",
+    // Typed in Calibri 11, as their letter is (Numbering/30, V-7.13.0).
+    font: flags.includes("b") ? "calb" : "cal",
     border: edges === "-" ? false : edges,
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
@@ -5168,7 +5294,8 @@ export function ltb30Rows(ctx) {
       ? R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
         [3, airPackKind(rows), "-"], [9, titleCase(buyerGoods(packingBands(ctx, true))), "b"])
       : R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
-        [3, "Packages", "-"], [9, [packageSplit(rows), goods].filter(Boolean).join(" "), "b"]),
+        // The goods by name alone, as their letter has them (Numbering/30, V-7.13.0).
+        [3, "Packages", "-"], [9, goods, "b"]),
     /* The line the container sails with is not kept here either, so that box is
        ruled and left the way their own copy rules it. */
     air
@@ -5312,10 +5439,14 @@ export function ebrStyle(spec) {
      stretched word spacing. */
   const align = flags.map((f) => EBR_ALIGN[f]).find(Boolean)
     || (flags.includes("j") ? "justify" : "");
+  /* `m` rules the edges named in the medium weight their invoice table is
+     framed in; `u` underlines, as their subject line is (Numbering/40). */
+  const medium = flags.includes("m") && edges !== "-"
+    && Object.fromEntries([...edges].map((e) => [e, "medium"]));
   return {
     font: flags.includes("j") ? (flags.includes("b") ? "calb" : "cal")
-      : flags.includes("b") ? "refb" : "ref",
-    border: edges === "-" ? false : edges,
+      : flags.includes("b") ? (flags.includes("u") ? "refbu" : "refb") : flags.includes("u") ? "refun" : "ref",
+    border: medium || (edges === "-" ? false : edges),
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
     ...(flags.includes("w") ? { wrap: true } : {}),
@@ -5373,7 +5504,7 @@ export function ebr40Rows(ctx) {
     R([10, `${s.bank || "HDFC Bank Ltd,"}`, "-"]),
     R([10, s.bankAddr || "Mumbai", "-"]),
     GAP,
-    R([1, "Sub", "- b"], [9, "Submission of Export Invoices for issuance of BRC", "- b"]),
+    R([1, "Sub", "- b u"], [9, "Submission of Export Invoices for issuance of BRC", "- b u"]),
     GAP,
     R([10, "Dear Sir / Madam,", "-"]),
     GAP,
@@ -5435,8 +5566,8 @@ export function ebr40Rows(ctx) {
     /* The five columns their form rules for the invoices the delay covers, with
        the three lines it leaves to write them on. */
     H(45.75, ...["Sr. No.", "Invoice No.", "Our  invoice in CCY", "Your Ref.", "Amount Received in CCY"]
-      .map((h) => [2, h, "lrtb j w"])),
-    ...["1", "2", "3"].map((n) => H(TBL, [2, n, "lrtb j"], ...Array.from({ length: 4 }, () => [2, "", "lrtb j"]))),
+      .map((h) => [2, h, "lrtb j w m"])),
+    ...["1", "2", "3"].map((n) => H(TBL, [2, n, "lrtb j m"], ...Array.from({ length: 4 }, () => [2, "", "lrtb j m"]))),
     { cells: [[10, "", "- j"]], h: DECL },
     H(DECL, [10, "You are requested to process this transaction.", "- j"]),
     H(DECL, [10, "For, ________________", "- j"]),

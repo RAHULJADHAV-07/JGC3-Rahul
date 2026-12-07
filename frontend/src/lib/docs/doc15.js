@@ -1,45 +1,46 @@
-import { DL, SDF_ENCLOSURES, SDF_FEMA, SIGNATORY, airOf, ddmm, esc, signedHtml, formGrid, letterFootBlock, letterFootRows, letterSheet, letterSignRows, letterheadBlock, letterheadRows, sdfParticulars } from "./common.js";
+import { DL, SDF_ENCLOSURES, SDF_FEMA, SIGNATORY, esc, signDateHtml, signedHtml, formGrid, letterFootBlock, letterFootRows, letterSheet, letterSignRows, letterheadBlock, letterheadRows, sdfParticulars } from "./common.js";
 
-/* By air the declaration goes out stamped and signed (Docs/JG_Air_Docs/SDF
-   Declaration.pdf): the stamp, then the signature block, over the date line. */
-export const letterSignBlock = (ctx, E) => `${(airOf(ctx) && signedHtml("stamp-sign")) || `<p class="sign">For M/s. ${esc(E.name)}<br>Proprietor- ${esc(SIGNATORY)}</p>`}
-    <p>Date &nbsp; : &nbsp; ${ddmm(ctx.inv.date)} &nbsp;&nbsp;&nbsp;&nbsp; Signature &nbsp; :</p>`;
+/* The declaration goes out stamped and signed, sea and air alike (V-7.13.0):
+   on the SDF the stamp after the date and the block after "Signature :"
+   (Numbering/15), on the RoDTEP both standing over that line (16). */
+export const letterSignBlock = (ctx, E, lay = "sdf") => signedHtml(lay, signDateHtml(ctx))
+  || `<p class="sign">For M/s. ${esc(E.name)}<br>Proprietor- ${esc(SIGNATORY)}</p>${signDateHtml(ctx)}`;
 
 export function sdf15Sheet(ctx) {
   const E = ctx.EXPORTER;
   const G = formGrid(6);
   const { row, gap } = G;
 
-  letterheadRows(G, E, { a4: true });
-  // Spaced as the page spaces it (download.js · .dl.a4).
+  letterheadRows(G, E, { a4: true, t12: true });
+  /* Spaced as their copy is (Numbering/15): two blank lines between the
+     paragraphs, the enclosures and the particulars box line on line. */
+  const para = () => gap(2 * 14.65);
   row([[6, { v: "D E C L A R A T I O N", s: DL.midB }]]);
-  gap();
+  para();
   row([[6, { v: "I/We declare that the particulars given herein above are true, correct and complete.", s: DL.body }]]);
-  gap();
+  para();
   row([[6, { v: "I/We enclose herewith copies of the following documents *:", s: DL.body }]]);
-  gap();
+  para();
 
   SDF_ENCLOSURES.forEach(([lines, answer, at], n) => lines.forEach((text, i) => {
     row([[1, { v: i === 0 ? `${n + 1}.` : "", s: DL.dot }],
       [3, { v: text, s: DL.body }],
       [2, { v: i === at ? answer : "", s: DL.body }]]);
-    gap(6);
   }));
-  gap(7.5);
+  para();
 
-  // The particulars box, its cells padded 4px over and under the line.
   sdfParticulars(ctx).forEach((cells) => row([
     [2, { v: cells[0], s: DL.bx }], [1, { v: cells[1], s: DL.bx }],
     [2, { v: cells[2], s: DL.bx }], [1, { v: cells[3], s: DL.bx }],
-  ], 25.2));
-  gap(13.5);
+  ]));
+  para();
 
   row([[6, { v: SDF_FEMA, s: DL.just }]]);
-  gap();
+  para();
   row([[6, { v: "* To be submitted with the exports goods in the warehouse.", s: DL.body }]]);
 
   // By air: the stamp, then the signature block, as their copy carries them.
-  const sg = letterSignRows(G, ctx, E, { signed: !!airOf(ctx), order: "stamp-sign" });
+  const sg = letterSignRows(G, ctx, E, { signed: true, lay: "sdf" });
   letterFootRows(G, E);
   return letterSheet("SDF", G, undefined, sg);
 }
@@ -54,7 +55,7 @@ export const B_15 = (ctx) => {
   const box = sdfParticulars(ctx).map((cells) => `<tr>${cells
     .map((v, i) => `<td${i === 0 || i === 2 ? ' class="lbl"' : ""}>${esc(v)}</td>`).join("")}</tr>`).join("");
 
-  const html = `<div class="dl just a4">
+  const html = `<div class="dl just a4 t12 sdf">
     ${letterheadBlock(E)}
 
     <p class="mid b">D E C L A R A T I O N</p>

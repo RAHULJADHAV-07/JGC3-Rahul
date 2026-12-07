@@ -474,7 +474,7 @@ check("Locked serials", "doc 7 prints the kept range", text(html("7", c2)).inclu
 
 // 7 · the one-page declarations are laid out as full A4 sheets (13–16)
 group("A4 declarations", () => {
-for (const no of ["13", "14", "15", "16"]) check("A4 declarations", `doc ${no} is set as a full A4 page`, /class="(evd|dl just) a4"/.test(html(no)));
+for (const no of ["13", "14", "15", "16"]) check("A4 declarations", `doc ${no} is set as a full A4 page`, /class="(evd|dl just) a4[ "]/.test(html(no)));
 });
 
 // 8 · by air (V-7.5.0) — Docs/JG_Air_Docs
@@ -637,7 +637,7 @@ group("V-7.12.0", () => {
   // 23 / 28 — the supplier's own invoice from step 1
   const withInv = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, vehicles: { [OSW]: { invNo: "OSW/26/0412", invDate: "2026-05-28" } } })) });
   const t23 = text(html("23", withInv));
-  check(A, "23 prints the supplier's invoice and its date", t23.includes("OSW/26/0412") && t23.includes("28.05.2026"));
+  check(A, "23 prints the supplier's invoice and its date", t23.includes("OSW/26/0412") && t23.includes("28-MAY-26"));
   check(A, "28 prints it as the BE / invoice No & Date", text(html("28", withInv)).includes("OSW/26/0412 DT 28.05.2026"));
   // Until step 1 is saved, a supplier reads this invoice's own number and date (V-7.12.1)
   const ownCtx = ctxOf({ ...D, invoices: D.invoices.map((i) => ({ ...i, vehicles: {} })) });

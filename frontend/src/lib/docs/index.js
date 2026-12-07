@@ -341,17 +341,20 @@ export function renderDocument(no, ctx, report) {
 // CSS for the on-screen preview — mirrors the workbook styling, scoped to .docprev so it
 // never leaks onto the rest of the app's tables.
 export const PREVIEW_CSS = `
-  .docprev{font-family:Calibri,Arial,sans-serif;font-size:13px;color:#243b53;}
+  .docprev{font-family:Calibri,Arial,sans-serif;font-size:13px;color:#000;}
   .docprev table{border-collapse:collapse;margin-bottom:10px;width:auto;}
-  .docprev td,.docprev th{border:1px solid #cdd8e3;padding:4px 8px;vertical-align:top;}
-  .docprev th{background:var(--c-brand,#0b2c4d);color:#fff;font-weight:700;text-align:center;}
-  .docprev .title{font-size:17px;font-weight:800;color:var(--c-navy,#0b2c4d);display:block;margin-bottom:4px;}
-  .docprev .sub{font-size:11.5px;color:#627587;display:block;margin-bottom:8px;}
+  /* Ruled as the client's workbooks are (download.js · PRINT_CSS): thin black
+     lines, bold black headings on white, no tinted fills, Arial. */
+  .docprev td,.docprev th{border:1px solid #000;padding:4px 8px;vertical-align:top;color:#000;}
+  .docprev table:not([class]) td,.docprev table:not([class]) th{font-family:Arial,Helvetica,sans-serif;padding:3px 6px;}
+  .docprev th{background:#fff;color:#000;font-weight:700;text-align:center;vertical-align:middle;}
+  .docprev .title{font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;color:#000;display:block;margin-bottom:4px;}
+  .docprev .sub{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#000;display:block;margin-bottom:8px;}
   .docprev .r{text-align:right;} .docprev .c{text-align:center;} .docprev .b{font-weight:700;}
-  .docprev .lg{font-size:14px;font-weight:800;color:var(--c-navy,#0b2c4d);}
-  .docprev .sec{background:#e9eff5;font-weight:700;color:var(--c-navy,#0b2c4d);}
-  .docprev .tot{background:#fbe6c2;font-weight:800;color:#0b2c4d;}
-  .docprev .k{background:#f2f5f8;font-weight:700;white-space:nowrap;color:var(--c-navy,#0b2c4d);}
+  .docprev .lg{font-size:14px;font-weight:700;color:#000;}
+  .docprev .sec{background:none;font-weight:700;color:#000;}
+  .docprev .tot{background:none;font-weight:700;color:#000;}
+  .docprev .k{background:none;font-weight:700;white-space:nowrap;color:#000;}
   .docprev .amber{color:#B7791F;font-weight:700;}
   .docprev .plain td{border:none;padding:1px 8px;}
   .docprev p{font-size:12px;line-height:1.5;margin:6px 0;}
@@ -513,7 +516,7 @@ export const PREVIEW_CSS = `
   /* The goods: every line keeps the columns, and only the lines between items
      are ruled — faintly, so a band reads as one block. */
   .docprev table.ci tr.gd td,.docprev table.ci tr.ln td{border-left:1px solid #000;border-right:1px solid #000;}
-  .docprev table.ci tr.ln td{border-top:1px solid #d9d9d9;border-bottom:1px solid #d9d9d9;}
+  .docprev table.ci tr.ln td{border-top:1px solid #808080;border-bottom:1px solid #808080;}
   .docprev table.ci tr.gd td:first-child,.docprev table.ci tr.ln td:first-child{border-top:none;border-bottom:none;}
   .docprev table.ci tr.gd .bnd,.docprev table.ci tr.gd .h,.docprev table.ci tr.gd .hd{border:1px solid #000;}
   .docprev table.ci tr.tt td{border-left:1px solid #000;border-right:1px solid #000;border-bottom:1px solid #000;}
@@ -528,7 +531,7 @@ export const PREVIEW_CSS = `
   .docprev table.ci.annx td{height:16px;font-size:10px;font-family:Calibri,Carlito,Arial,sans-serif;padding:0 4px;}
   .docprev table.ci.annx tr.ln td,.docprev table.ci.annx tr.ln td:first-child{
     border-left:1px solid #000;border-right:1px solid #000;
-    border-top:1px solid #d9d9d9;border-bottom:1px solid #d9d9d9;}
+    border-top:1px solid #808080;border-bottom:1px solid #808080;}
   .docprev table.ci.annx .attl{text-align:center;}
   .docprev table.ci.annx .alh{vertical-align:top;padding:3px 5px;white-space:normal;height:auto;}
   .docprev table.ci.annx .amark{text-align:center;vertical-align:middle;}
@@ -569,7 +572,8 @@ export const PREVIEW_CSS = `
 
   /* 10 · E-way bill — the portal's own entry form, boxes and all, so it can be
      keyed in field by field. Grey text is what the operator still has to fill. */
-  .docprev .ew{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#000;max-width:1000px;}
+  .docprev .ew{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.5px;color:#000;max-width:870px;}
+  .docprev .ew td{font-size:14.5px;}
   .docprev .ew table{border-collapse:collapse;width:100%;margin:0 0 4px;}
   .docprev .ew td{border:none;padding:2px 5px;vertical-align:middle;}
   .docprev .ew .lbl{color:#000;font-weight:400;white-space:nowrap;background:none;}
@@ -608,9 +612,14 @@ export const PREVIEW_CSS = `
   /* The scanned signature block and the stamp (13–16A by air), sized as the
      PDF sizes them (download.js · .sgrow): side by side, the block about 1¾",
      the stamp about ¾" round — not each at its scan's own size (V-7.10.3). */
-  .docprev .dl .sgrow,.docprev .evd .sgrow{display:flex;align-items:center;gap:48px;margin:18px 0 8px;}
-  .docprev .dl .sgrow img.sgsig,.docprev .evd img.sgsig{width:44mm;max-width:none;height:auto;}
-  .docprev .dl .sgrow img.sgstp,.docprev .evd img.sgstp{width:19mm;max-width:none;height:auto;}
+  .docprev .evd .sgrow{display:flex;align-items:center;gap:48px;margin:18px 0 8px;}
+  .docprev .evd img.sgsig{width:44mm;max-width:none;height:auto;}
+  .docprev .evd img.sgstp{width:19mm;max-width:none;height:auto;}
+  .docprev .dl .sgbox{position:relative;margin:20px 0 4px;}
+  .docprev .dl .sgbox img{position:absolute;height:auto;max-width:none;}
+  .docprev .dl .sgbox.inline+.sgon{margin-top:-1.22em;}
+  .docprev .dl .sgon p{margin:0;}
+  .docprev .dl p.sgdate span{display:inline-block;}
   .docprev .evd tr.sgr td{height:52pt;vertical-align:middle;text-align:center;}
 
   /* 21 and 33 · the packing declaration — a typed form on the letterhead, its
@@ -679,6 +688,8 @@ export const PREVIEW_CSS = `
   .docprev .sup table{border-collapse:collapse;width:100%;table-layout:fixed;}
   .docprev .sup td{border:none;padding:0 calc(var(--suppt) * 2.5);height:var(--suprow);line-height:1.15;
     vertical-align:bottom;white-space:nowrap;overflow:hidden;color:#000;background:none;}
+  .docprev .sup .fh:not(.et){border-top:1px solid #808080;}
+  .docprev .sup .fh:not(.eb){border-bottom:1px solid #808080;}
   .docprev .sup .el{border-left:1px solid #000;}
   .docprev .sup .er{border-right:1px solid #000;}
   .docprev .sup .et{border-top:1px solid #000;}
@@ -850,7 +861,7 @@ export const PREVIEW_CSS = `
   /* 30 · Letter to the buyer — their letterhead, the letter, and the client's
      own signature and stamp at the foot of it. */
   .docprev .ltb{--ltbpt:1.45px;--ltbrow:calc(var(--ltbpt) * 15);
-    font-family:Arial,Helvetica,sans-serif;font-size:calc(var(--ltbpt) * 10);
+    font-family:Calibri,Carlito,Arial,sans-serif;font-size:calc(var(--ltbpt) * 11);
     line-height:1.25;color:#000;width:calc(var(--ltbpt) * 679);}
   .docprev .ltb table{border-collapse:collapse;width:100%;table-layout:fixed;}
   .docprev .ltb td{border:none;padding:0 calc(var(--ltbpt) * 2);height:var(--ltbrow);
@@ -903,6 +914,11 @@ export const PREVIEW_CSS = `
   .docprev .ebr .fj{font-family:Calibri,Carlito,Arial,sans-serif;font-size:calc(var(--ebrpt) * 11);
     text-align:justify;}
   .docprev .ebr .fb{font-weight:700;}
+  .docprev .ebr .fu{text-decoration:underline;}
+  .docprev .ebr .fm.el{border-left-width:2px;}
+  .docprev .ebr .fm.er{border-right-width:2px;}
+  .docprev .ebr .fm.et{border-top-width:2px;}
+  .docprev .ebr .fm.eb{border-bottom-width:2px;}
   .docprev .ebr .fc{text-align:center;}
   .docprev .ebr .fr{text-align:right;}
   /* The declarations at the end are typed in Calibri, as their file types them. */
@@ -927,6 +943,14 @@ export const PREVIEW_CSS = `
   .docprev .dl .rule{border-top:1px solid #c00;margin:8px 0 14px;}
   .docprev .dl .ref{margin-bottom:16px;}
   .docprev .dl p{margin:0 0 12px;font-size:13px;}
+  /* 11 · 12pt on Calibri's own line, as the PDF sets it (download.js · .dl.pg). */
+  .docprev .dl.pg{font-size:16px;line-height:1.22;}
+  .docprev .dl.pg p,.docprev .dl.pg .ins td,.docprev .dl.pg table.bx td{font-size:16px;line-height:1.22;}
+  .docprev .dl.pg p{margin:0 0 16px;}
+  .docprev .dl.pg p.yf{margin:0;}
+  .docprev .dl table.pkl{margin:0 0 20px;}
+  .docprev .dl table.pkl td{width:50%;font-size:16px;}
+  .docprev .dl.pk table.bx.pkt{margin:0 0 20px;}
   .docprev .dl .to{margin-bottom:16px;}
   .docprev .dl .refline .k{display:inline-block;min-width:34px;}
   .docprev .dl .k{background:none;color:#000;font-weight:400;white-space:normal;}
@@ -944,8 +968,14 @@ export const PREVIEW_CSS = `
   .docprev .dl .encl .ans{padding-left:30px;white-space:nowrap;}
   .docprev .dl table.bx{margin:14px 0;width:100%;}
   .docprev .dl table.bx td{border:1px solid #000;padding:3px 6px;}
-  .docprev .dl .dlfoot{margin-top:2px;font-size:12px;color:#8b0000;}
+  .docprev .dl .dlfoot{margin-top:2px;font-size:14.5px;color:#c00000;}
+  .docprev .dl .dlfoot td{font-size:14.5px;line-height:1.22;white-space:nowrap;padding:0;}
+  .docprev .dl .lhimg{width:100%;max-width:none;height:auto;display:block;clip-path:inset(0 0.32% 0 0);}
   .docprev .dl .dlfoot .r{text-align:right;}
   /* The contact strip set open, as the printed sheet sets it. */
-  .docprev .dl .dlfoot div+div{margin-top:6px;}
+  /* 15 · 16 at 12pt, the SDF with two blank lines between paragraphs. */
+  .docprev .dl.a4.t12,.docprev .dl.a4.t12 p,.docprev .dl.a4.t12 .ins td,.docprev .dl.a4.t12 table.fld td,.docprev .dl.a4.t12 table.bx td{font-size:16px;line-height:1.22;}
+  .docprev .dl.a4.sdf p,.docprev .dl.a4.sdf table.ins,.docprev .dl.a4.sdf table.bx{margin:0 0 39px;}
+  .docprev .dl.a4.sdf .ins td{padding:0;}
+  .docprev .dl.a4.sdf table.bx td{padding:0 4px;}
 ${GRID_CSS(".docprev ")}`;

@@ -161,6 +161,32 @@ export default function ShipmentWizard({ inv, onClose }) {
       <SkipForward size={13} /> Skip this step for now
     </label>
   );
+  /* The despatch letter and the letter to the buyer carry the client's own
+     letter number and date at their head — by sea and by air alike. */
+  const letterNos = (
+    <div className="grid-2">
+      <Field label="Despatch letter No." hint="Printed at the head of the despatch instructions.">
+        <Input value={ship.diRef || ""} onChange={(e) => setSh("diRef", e.target.value)} placeholder="e.g. JG/2026/1151" />
+      </Field>
+      <Field label="Despatch letter date"><Input type="date" value={ship.diDate || ""} onChange={(e) => setSh("diDate", e.target.value)} /></Field>
+      <Field label="Letter to buyer No." hint="Printed at the head of the letter sending the originals.">
+        <Input value={ship.ltbRef || ""} onChange={(e) => setSh("ltbRef", e.target.value)} placeholder="e.g. JG/2026/1155" />
+      </Field>
+      <Field label="Letter to buyer date"><Input type="date" value={ship.ltbDate || ""} onChange={(e) => setSh("ltbDate", e.target.value)} /></Field>
+    </div>
+  );
+  /* The pickup letter to the transporter (11A, by sea) carries when the lorry
+     collects and when it is to reach the port across its head. */
+  const pickupTimes = (
+    <div className="grid-2">
+      <Field label="Pickup date" hint="Printed at the head of the pickup letter to the transporter.">
+        <Input type="date" value={ship.pickupDate || ""} onChange={(e) => setSh("pickupDate", e.target.value)} />
+      </Field>
+      <Field label="Pickup time"><Input type="time" value={ship.pickupTime || ""} onChange={(e) => setSh("pickupTime", e.target.value)} /></Field>
+      <Field label="Reach port date"><Input type="date" value={ship.reachDate || ""} onChange={(e) => setSh("reachDate", e.target.value)} /></Field>
+      <Field label="Reach port time"><Input type="time" value={ship.reachTime || ""} onChange={(e) => setSh("reachTime", e.target.value)} /></Field>
+    </div>
+  );
   const mismatchNote = mismatched.length > 0 && (
     <Note tone="amber" icon={AlertTriangle}>
       {mismatched.join(", ")} {mismatched.length === 1 ? "is" : "are"} not ticked for {modeLabel(mode)} in Setup → Additional settings — pick again, or tick {modeLabel(mode)} on {mismatched.length === 1 ? "it" : "them"} there.
@@ -322,17 +348,7 @@ export default function ShipmentWizard({ inv, onClose }) {
                   <Input value={ship.awbType || ""} onChange={(e) => setSh("awbType", e.target.value)} placeholder="optional" />
                 </Field>
               </div>
-              {/* The two letters carry the client's own letter number and date at their head. */}
-              <div className="grid-2">
-                <Field label="Despatch letter No." hint="Printed at the head of the despatch instructions.">
-                  <Input value={ship.diRef || ""} onChange={(e) => setSh("diRef", e.target.value)} placeholder="e.g. JG/2026/1151" />
-                </Field>
-                <Field label="Despatch letter date"><Input type="date" value={ship.diDate || ""} onChange={(e) => setSh("diDate", e.target.value)} /></Field>
-                <Field label="Letter to buyer No." hint="Printed at the head of the letter sending the originals.">
-                  <Input value={ship.ltbRef || ""} onChange={(e) => setSh("ltbRef", e.target.value)} placeholder="e.g. JG/2026/1155" />
-                </Field>
-                <Field label="Letter to buyer date"><Input type="date" value={ship.ltbDate || ""} onChange={(e) => setSh("ltbDate", e.target.value)} /></Field>
-              </div>
+              {letterNos}
               <div className="wiz-card">
                 <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
                   <span style={{ fontWeight: 650, color: "var(--ink)", fontSize: 13 }}>Flights</span>
@@ -392,6 +408,8 @@ export default function ShipmentWizard({ inv, onClose }) {
                   <Input className="rate" type="number" step="0.01" value={ship.exRate || ""} onChange={(e) => setSh("exRate", e.target.value)} />
                 </Field>
               </div>
+              {letterNos}
+              {pickupTimes}
               {!ship.blNo && <Note tone="amber">The BL number and date are entered in step 2, with the container.</Note>}
             </>
           )}

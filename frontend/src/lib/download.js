@@ -162,15 +162,19 @@ export const GRID_CSS = (p = "") => `
 
 export const PRINT_CSS = `
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
-  body { font-family: Calibri, Arial, sans-serif; font-size: 10pt; color: #243b53; margin: 0; padding: 0; }
+  body { font-family: Calibri, Arial, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 0; }
   /* The page's own margin, now that @page has none. A document that runs past
      one page keeps its side inset and starts the next page nearer the top. */
   .jg-doc { padding: 10mm; }
   table { border-collapse: collapse; margin-bottom: 6px; width: 100%; page-break-inside: auto; }
   tr { page-break-inside: avoid; page-break-after: auto; }
   thead { display: table-header-group; }
-  td, th { border: 1px solid #aebccb; padding: 3px 6px; vertical-align: top; font-size: 8.5pt; word-break: break-word; }
-  th { background: #0b2c4d !important; color: #fff !important; font-weight: 700; text-align: center; }
+  /* A report or register is ruled as the client's own workbooks are (V-7.13.0,
+     Numbering/2A, 5–9, 35–39): thin black lines all round, the headings in
+     bold black on white — no tinted fills — in Arial 10. */
+  td, th { border: 0.75pt solid #000; padding: 3px 6px; vertical-align: top; font-size: 8.5pt; color: #000; word-break: break-word; }
+  table:not([class]) td, table:not([class]) th { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; padding: 2px 5px; }
+  th { background: #fff !important; color: #000 !important; font-weight: 700; text-align: center; vertical-align: middle; }
   /* A report's table (sheet.js · gridToHtml) never breaks inside a word: a
      heading wraps only at its spaces ("Pending" / "boxes", "03417" /
      "(14/10/2025)"), a figure stays on its line. A report with more columns
@@ -179,13 +183,13 @@ export const PRINT_CSS = `
      columns being crushed until each word stands a letter to a line. */
   table.grid td, table.grid th { word-break: normal; overflow-wrap: normal; hyphens: none; }
   table.grid td.r, table.grid td.c { white-space: nowrap; }
-  .title { font-size: 15pt; font-weight: 800; color: #0b2c4d; display: block; margin-bottom: 3px; }
-  .sub { font-size: 8.5pt; color: #516170; display: block; margin-bottom: 6px; }
-  .lg { font-size: 12pt; font-weight: 800; color: #0b2c4d; }
+  .title { font-family: Arial, Helvetica, sans-serif; font-size: 12pt; font-weight: 700; color: #000; display: block; margin-bottom: 3px; }
+  .sub { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; display: block; margin-bottom: 6px; }
+  .lg { font-size: 12pt; font-weight: 700; color: #000; }
   .r { text-align: right; } .c { text-align: center; } .b { font-weight: 700; }
-  .sec { background: #e6edf4 !important; font-weight: 700; color: #0b2c4d; }
-  .tot { background: #fbe6c2 !important; font-weight: 800; color: #0b2c4d; }
-  .k { background: #f2f5f8 !important; font-weight: 700; white-space: nowrap; color: #0b2c4d; }
+  .sec { background: none !important; font-weight: 700; color: #000; }
+  .tot { background: none !important; font-weight: 700; color: #000; }
+  .k { background: none !important; font-weight: 700; white-space: nowrap; color: #000; }
   .plain td { border: none; padding: 1px 6px; }
   p { font-size: 9pt; line-height: 1.5; margin: 5px 0; }
   .jg-doc + .jg-doc { page-break-before: always; }
@@ -314,7 +318,7 @@ export const PRINT_CSS = `
   table.ci .lhead .sub, table.ci .lhead .addr {
     display: block; text-align: right; font-size: 7pt; line-height: 1.25; margin: 0; color: inherit; }
   table.ci tr.gd td, table.ci tr.ln td { border-left: 1px solid #000 !important; border-right: 1px solid #000 !important; }
-  table.ci tr.ln td { border-top: 1px solid #d9d9d9 !important; border-bottom: 1px solid #d9d9d9 !important; }
+  table.ci tr.ln td { border-top: 0.5pt solid #000 !important; border-bottom: 0.5pt solid #000 !important; }
   table.ci tr.gd td:first-child, table.ci tr.ln td:first-child { border-top: none !important; border-bottom: none !important; }
   table.ci tr.gd .bnd, table.ci tr.gd .h, table.ci tr.gd .hd { border: 1px solid #000 !important; }
   table.ci tr.tt td { border-left: 1px solid #000 !important; border-right: 1px solid #000 !important; border-bottom: 1px solid #000 !important; }
@@ -328,7 +332,7 @@ export const PRINT_CSS = `
   table.ci.annx td { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 7.5pt; padding: 0 3px; }
   table.ci.annx tr.ln td, table.ci.annx tr.ln td:first-child {
     border-left: 1px solid #000 !important; border-right: 1px solid #000 !important;
-    border-top: 1px solid #d9d9d9 !important; border-bottom: 1px solid #d9d9d9 !important; }
+    border-top: 0.5pt solid #000 !important; border-bottom: 0.5pt solid #000 !important; }
   table.ci.annx .attl { text-align: center; }
   table.ci.annx .alh { vertical-align: top; padding: 2px 4px; white-space: normal; }
   table.ci.annx .amark { text-align: center; vertical-align: middle; }
@@ -404,6 +408,8 @@ export const PRINT_CSS = `
   .sup .et { border-top: 1px solid #000 !important; }
   .sup .eb { border-bottom: 1px solid #000 !important; }
   .sup .fb { font-weight: 700; }
+  .sup .fh:not(.et) { border-top: 0.5pt solid #000 !important; }
+  .sup .fh:not(.eb) { border-bottom: 0.5pt solid #000 !important; }
   .sup .fs { font-size: 80%; }
   .sup .fv { overflow: visible; }
   .sup .fc { text-align: center; }
@@ -542,7 +548,7 @@ export const PRINT_CSS = `
   /* 30 · Letter to the buyer — their letterhead, the letter, and the client's
      own signature and stamp at the foot of it. */
   .ltb { --ltbpt: 0.79pt; --ltbrow: calc(var(--ltbpt) * 15);
-    font-family: Arial, Helvetica, sans-serif; font-size: calc(var(--ltbpt) * 10);
+    font-family: Calibri, Carlito, Arial, sans-serif; font-size: calc(var(--ltbpt) * 11);
     line-height: 1.25; color: #000; width: calc(var(--ltbpt) * 679); }
   .ltb table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
   .ltb td { border: none !important; padding: 0 calc(var(--ltbpt) * 2); height: var(--ltbrow);
@@ -599,6 +605,11 @@ export const PRINT_CSS = `
   .ebr .fj { font-family: Calibri, Carlito, Arial, sans-serif; font-size: calc(var(--ebrpt) * 11);
     text-align: justify; }
   .ebr .fb { font-weight: 700; }
+  .ebr .fu { text-decoration: underline; }
+  .ebr .fm.el { border-left-width: 2px !important; }
+  .ebr .fm.er { border-right-width: 2px !important; }
+  .ebr .fm.et { border-top-width: 2px !important; }
+  .ebr .fm.eb { border-bottom-width: 2px !important; }
   .ebr .fc { text-align: center; }
   .ebr .fr { text-align: right; }
   /* Every sheet is a whole A4 page with the margins their file prints at
@@ -649,7 +660,7 @@ export const PRINT_CSS = `
   table.ci.pl tr.gd td, table.ci.pl tr.gd td:first-child {
     border-top: 1px solid #000 !important; border-bottom: 1px solid #000 !important; }
   table.ci.pl tr.ln td, table.ci.pl tr.ln td:first-child {
-    border-top: 1px solid #d9d9d9 !important; border-bottom: 1px solid #d9d9d9 !important; }
+    border-top: 0.5pt solid #000 !important; border-bottom: 0.5pt solid #000 !important; }
   table.ci.pl .dbl { border-bottom: 3px double #000 !important; }
   /* A band's column header is wider than the column it heads — their sheet
      shrinks it to fit rather than widening the form, so it is set smaller here
@@ -690,17 +701,22 @@ export const PRINT_CSS = `
      edge of the paper its top line is in the strip no printer reaches. */
   .pgbrk { page-break-before: always; padding-top: 10mm; }
   .jg-doc:has(table.ci) .pgbrk { padding-top: 4mm; }
+  /* A letter is a whole page with its own head room (.dl.pg). */
+  .jg-doc:has(.dl.pg) .pgbrk { padding-top: 0; }
   /* A letter that is a whole page (11 · despatch instructions): the A4 sheet
      inside .jg-doc's 10mm, the letter at its head and the contact strip pinned
      to its foot, as the declarations print. The page is a flex column of two
      blocks only — the letter and the strip — so the letter's own paragraphs
      keep the spacing they had. min-height, so a long one runs on rather than
      being cut. */
-  .dl.pg { min-height: 276mm; display: flex; flex-direction: column; }
+  .dl.pg { display: flex; flex-direction: column; }
   .dl.pg > .dlfootwrap { margin-top: auto; padding-top: 6px; }
 
   /* 10 · E-way bill — the portal's entry form, printed as their format sheet. */
-  .ew { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #000; }
+  /* Typed in Calibri 11 over the middle nine inches of the sheet, as their
+     format is (Numbering/10, V-7.13.0). */
+  .ew { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; color: #000; max-width: 229mm; margin: 0 auto; }
+  .ew td { font-size: 11pt; word-break: normal; overflow-wrap: normal; }
   .ew table { border-collapse: collapse; width: 100%; margin: 0 0 3px; }
   .ew td { border: none !important; padding: 2px 4px; vertical-align: middle; }
   .ew .lbl { background: none !important; color: #000 !important; font-weight: 400; white-space: nowrap; }
@@ -757,9 +773,17 @@ export const PRINT_CSS = `
   .dl .sign { margin-top: 38px; }
   /* The scanned signature block and the stamp, as the client's air copies
      carry them (13–16A): the block about 1¾", the stamp about ¾" round. */
-  .dl .sgrow, .evd .sgrow { display: flex; align-items: center; gap: 48px; margin: 18px 0 8px; }
-  .dl .sgrow img.sgsig, .evd img.sgsig { width: 44mm; height: auto; }
-  .dl .sgrow img.sgstp, .evd img.sgstp { width: 19mm; height: auto; }
+  .evd .sgrow { display: flex; align-items: center; gap: 48px; margin: 18px 0 8px; }
+  .evd img.sgsig { width: 44mm; height: auto; }
+  .evd img.sgstp { width: 19mm; height: auto; }
+  /* The signature block and the stamp where their copies have them
+     (common.js · SIGN_LAYOUTS), a blank line under the text; on the SDF
+     (15) the date line runs along their foot. */
+  .dl .sgbox { position: relative; margin: 14.6pt 0 4px; }
+  .dl .sgbox img { position: absolute; height: auto; max-width: none; }
+  .dl .sgbox.inline + .sgon { margin-top: -1.22em; }
+  .dl .sgon p { margin: 0; }
+  .dl p.sgdate span { display: inline-block; }
   .evd tr.sgr td { height: 52pt; vertical-align: middle; text-align: center; }
   .dl .ins { margin: 0 0 10px; width: auto; }
   .dl .ins td { padding: 0 0 3px; }
@@ -773,12 +797,16 @@ export const PRINT_CSS = `
   .dl .encl .ans { padding-left: 26px; white-space: nowrap; }
   .dl table.bx { margin: 12px 0; width: 100%; }
   .dl table.bx td { border: 1px solid #000 !important; padding: 2px 5px; }
-  .dl .dlfoot { margin-top: 2px; font-size: 9pt; color: #8b0000 !important; }
+  /* Their contact strip: Calibri 11 in their red, as large as the letter (V-7.13.0). */
+  .dl .dlfoot { margin-top: 2px; font-size: 11pt; color: #c00000 !important; }
+  .dl .dlfoot td { font-size: 11pt; line-height: 1.22; white-space: nowrap; }
+  /* Their scanned letterhead across the width of the text (letterheadBlock). */
+  .dl .lhimg { width: 100%; height: auto; display: block; clip-path: inset(0 0.32% 0 0); }
   .dl .dlfoot .r { text-align: right; }
   /* The contact strip is set open on their paper, not run together — the space
      goes between the lines rather than around them, so the block gains air
      without the rule above it drifting off the foot of the sheet. */
-  .dl .dlfoot div + div { margin-top: 6px; }
+  .dl .dlfoot td { padding: 0; }
 
   /* 13 · Export value declaration, 14 · SCOMET, 15 · SDF, 16 · RoDTEP — the
      one-page declarations. Each is a whole A4 sheet: the letterhead at the
@@ -789,10 +817,60 @@ export const PRINT_CSS = `
      to a second page rather than being cut off. */
   .jg-doc:has(> .a4) { padding: 0; }
   .a4 { min-height: 296mm; padding: 14mm 16mm 10mm; display: flex; flex-direction: column; }
-  .dl.a4 { font-size: 12pt; line-height: 1.6; }
-  .dl.a4 p, .dl.a4 .ins td, .dl.a4 table.fld td, .dl.a4 table.bx td { font-size: 12pt; line-height: 1.6; }
-  .dl.a4 p { margin: 0 0 16px; }
-  .dl.a4 .ins td { padding: 0 0 8px; }
+  /* Their letters (11, 14–16A) are typed 19mm in from either side, the
+     printed letterhead running nearly the width of the sheet over them and
+     its two red rules edge to edge — measured off Numbering/11, 14, 15, 16
+     (V-7.13.0). */
+  .jg-doc:has(> .dl.pg) { padding: 0; }
+  .dl.a4, .dl.pg { min-height: 296mm; padding: 0 19mm 12mm; }
+  .dl.a4 .vghead, .dl.pg .vghead { margin: 0 -17mm 0 -16.3mm; }
+  .dl.a4 .vghead .lhimg, .dl.pg .vghead .lhimg { clip-path: none; }
+  .dl.a4 .rule, .dl.pg .rule { margin-left: -15.5mm; margin-right: -15.5mm; }
+  .dl.a4 .vghead + .rule, .dl.pg .vghead + .rule { margin-top: 0; margin-bottom: 18px; }
+  .dl.a4 .dlfootwrap > .rule, .dl.pg .dlfootwrap > .rule { margin-bottom: 10px; }
+  /* 11pt on a 1.36 line, as their declarations are typed (V-7.13.0). */
+  /* The despatch instruction (11) — 12pt on Calibri's own line, as their
+     copy is typed (Numbering/11, V-7.13.0). */
+  .dl.pg { font-size: 12pt; line-height: 1.22; }
+  .dl.pg p, .dl.pg .ins td, .dl.pg table.bx td { font-size: 12pt; line-height: 1.22; }
+  .dl.pg p { margin: 0 0 14.6pt; }
+  .dl.pg .ins { margin-bottom: 14.6pt; }
+  .dl.pg .ins td { padding: 0; }
+  /* The instruction numbers 6.5mm in and their text at 19.2mm; the "Ref"
+     line's text at 12.7mm (Numbering/11). */
+  .dl.pg .ins td.n { width: 19.2mm; padding-left: 6.5mm; }
+  .dl.pg .refline .k { min-width: 12.7mm; }
+  .dl.pg .ref, .dl.pg .to { margin-bottom: 14.6pt; }
+  .dl.pg p.yf { margin: 0; }
+  /* 11A · the pickup letter: the pickup and the port times across its head,
+     the goods collected in a ruled table (Numbering/11A). */
+  .dl table.pkl { margin: 0 0 14.6pt; }
+  .dl table.pkl td { width: 50%; font-size: 12pt; line-height: 1.22; }
+  .dl.pk table.bx.pkt { margin: 0 0 14.6pt; }
+  .dl.pk table.bx.pkt td { vertical-align: middle; }
+  /* 11pt, 14.5pt a line and a blank line between paragraphs, as their
+     SCOMET declaration is typed (Numbering/14); the SDF and RoDTEP papers
+     (15, 16) at 12pt on Calibri's own line (.dl.a4.t12). */
+  .dl.a4 { font-size: 11pt; line-height: 1.32; }
+  .dl.a4 p, .dl.a4 .ins td, .dl.a4 table.fld td, .dl.a4 table.bx td { font-size: 11pt; line-height: 1.32; }
+  .dl.a4 p { margin: 0 0 14.5pt; }
+  .dl.a4 .ins td { padding: 0 0 6px; }
+  .dl.a4.t12, .dl.a4.t12 p, .dl.a4.t12 .ins td, .dl.a4.t12 table.fld td, .dl.a4.t12 table.bx td { font-size: 12pt; line-height: 1.22; }
+  .dl.a4.t12 p { margin: 0 0 14.6pt; }
+  /* The SDF (15) leaves two blank lines between its paragraphs, and its
+     enclosures and particulars run line on line. */
+  .dl.a4.sdf p, .dl.a4.sdf table.ins, .dl.a4.sdf table.bx { margin: 0 0 29.2pt; }
+  .dl.a4.sdf .ins td { padding: 0; }
+  .dl.a4.sdf table.bx td { padding: 0 4px; }
+  .dl.a4.sdf .sgbox { margin-top: 29.2pt; }
+  /* Their list numbers stand 6.5mm in, the text at 12.7mm, the answers at
+     114.5mm; the particulars box in four equal columns, a shade wider than
+     the text (Numbering/15). */
+  .dl.a4.sdf .encl td.n { width: 12.7mm; padding-left: 6.5mm; }
+  .dl.a4.sdf .encl td:nth-child(2) { width: 101.8mm; }
+  .dl.a4.sdf .encl .ans { padding-left: 0; }
+  .dl.a4.sdf table.bx { table-layout: fixed; width: calc(100% + 4mm); margin-left: -2mm; }
+  .dl.a4.sdf table.bx td { width: 25%; }
   .dl.a4 table.bx { margin: 18px 0; }
   .dl.a4 table.bx td { padding: 4px 6px; }
   .dl.a4 .sign { margin-top: 64px; }

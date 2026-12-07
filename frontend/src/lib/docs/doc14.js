@@ -12,24 +12,28 @@ export function scomet14Sheet(ctx) {
   // Spaced as the page spaces it: a field line 10px clear, a paragraph 16px,
   // each instruction 8px, the signature 64px under the text.
   row([[2, { v: "Invoice No & Date", s: DL.body }], [4, { v: scometRef(ctx), s: DL.b }]]);
-  gap(7.5);
+  gap();
   row([[6, { v: `WE M/S. ${E.name} FURTHER UNDERTAKE AND CONFIRM`, s: DL.mid }]]);
   gap();
   SCOMET_TERMS.forEach((t) => {
     row([[1, { v: "•", s: DL.dot }], [5, { v: t, s: DL.just }]]);
     gap(6);
   });
-  gap(7.5);
-  row([[6, { v: "Thanking you.", s: DL.body }]]);
-  gap(DL_SIGN_GAP);
-  row([[6, { v: `For M/s. ${E.name}`, s: DL.body }]]);
-  row([[6, { v: `Proprietor- ${SIGNATORY}`, s: DL.body }]]);
   gap();
+  row([[6, { v: "Thanking you.", s: DL.body }]]);
+  // Signed and stamped, as their sea copy is (V-7.13.0).
+  const sg = letterSignImages(G);
+  if (!sg) {
+    gap(DL_SIGN_GAP);
+    row([[6, { v: `For M/s. ${E.name}`, s: DL.body }]]);
+    row([[6, { v: `Proprietor- ${SIGNATORY}`, s: DL.body }]]);
+    gap();
+  }
   row([[6, { v: ddmm(ctx.inv.date), s: DL.body }]]);
   gap();
 
   letterFootRows(G, E);
-  return letterSheet("SCOMET", G, undefined, undefined);
+  return letterSheet("SCOMET", G, undefined, sg);
 }
 
 /* By air the declaration is a letter to customs at the air cargo complex
@@ -48,9 +52,9 @@ export function scomet14AirSheet(ctx) {
   // Their air letter sets the subject, the reference and the end use plain,
   // each a field line with its label in the first quarter of the page.
   row([[2, { v: "Subject", s: DL.key }], [4, { v: "Scomet Declaration", s: DL.body }]]);
-  gap(7.5);
+  gap();
   row([[2, { v: "Ref", s: DL.key }], [4, { v: `Invoice No ${scometRef(ctx)}`, s: DL.body }]]);
-  gap(7.5);
+  gap();
   row([[6, { v: "Dear Sir,", s: DL.body }]]);
   gap();
   row([[6, { v: t.lead, s: DL.just }]]);
@@ -58,7 +62,7 @@ export function scomet14AirSheet(ctx) {
   row([[6, { v: t.declare, s: DL.just }]]);
   gap();
   row([[2, { v: "End Use", s: DL.key }], [4, { v: t.endUse, s: DL.body }]]);
-  gap(7.5);
+  gap();
   row([[6, { v: "Thanking you", s: DL.body }]]);
   row([[6, { v: "Yours Faithfully", s: DL.body }]]);
   // Signed and stamped, as their copy goes out.
@@ -106,7 +110,7 @@ export const B_14 = (ctx) => {
     </table>
 
     <p>Thanking you.</p>
-    <p class="sign">For M/s. ${esc(E.name)}<br>Proprietor- ${esc(SIGNATORY)}</p>
+    ${signedHtml() || `<p class="sign">For M/s. ${esc(E.name)}<br>Proprietor- ${esc(SIGNATORY)}</p>`}
     <p>${ddmm(ctx.inv.date)}</p>
 
     ${letterFootBlock(E)}

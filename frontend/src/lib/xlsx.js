@@ -57,11 +57,12 @@ export const FORMATS = {
    number a font ended up as.                                              */
 const FONTS = [
   { key: "base", xml: '<font><sz val="10.5"/><color theme="1"/><name val="Calibri"/></font>' },
-  { key: "bold", xml: '<font><b/><sz val="10.5"/><color rgb="FF0B2C4D"/><name val="Calibri"/></font>' },
+  // Headings, titles and totals in black, as the client's own sheets type them (V-7.13.0).
+  { key: "bold", xml: '<font><b/><sz val="10.5"/><color theme="1"/><name val="Calibri"/></font>' },
   { key: "white", xml: '<font><b/><sz val="10.5"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>' },
-  { key: "title", xml: '<font><b/><sz val="15"/><color rgb="FF0B2C4D"/><name val="Calibri"/></font>' },
-  { key: "h2", xml: '<font><b/><sz val="12"/><color rgb="FF0B2C4D"/><name val="Calibri"/></font>' },
-  { key: "sub", xml: '<font><sz val="9.5"/><color rgb="FF516170"/><name val="Calibri"/></font>' },
+  { key: "title", xml: '<font><b/><sz val="14"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "h2", xml: '<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "sub", xml: '<font><sz val="10"/><color theme="1"/><name val="Calibri"/></font>' },
   /* Arial 10 — the client's own workbooks, so a document rebuilt cell for cell
      against one of them (2 · Barcode) opens looking like the file it copies. */
   { key: "ref", xml: '<font><sz val="10"/><name val="Arial"/><family val="2"/></font>' },
@@ -127,11 +128,16 @@ const FONTS = [
   // so is the word its notes are gathered under.
   { key: "letbu", xml: '<font><b/><u/><sz val="10.5"/><color theme="1"/><name val="Calibri"/></font>' },
   { key: "letu", xml: '<font><u/><sz val="10.5"/><color theme="1"/><name val="Calibri"/></font>' },
-  // The one-page declarations (14–16A) are typed at 12pt, as their A4 page is.
-  { key: "a4", xml: '<font><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
-  { key: "a4b", xml: '<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
-  { key: "a4u", xml: '<font><u/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
-  { key: "a4bu", xml: '<font><b/><u/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  // The despatch instruction (11) is typed at 12pt, as their copy is (V-7.13.0).
+  { key: "d12", xml: '<font><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "d12b", xml: '<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "d12u", xml: '<font><u/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "d12bu", xml: '<font><b/><u/><sz val="12"/><color theme="1"/><name val="Calibri"/></font>' },
+  // The one-page declarations (14–16A) are typed at 11pt, as their copies are (V-7.13.0).
+  { key: "a4", xml: '<font><sz val="11"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "a4b", xml: '<font><b/><sz val="11"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "a4u", xml: '<font><u/><sz val="11"/><color theme="1"/><name val="Calibri"/></font>' },
+  { key: "a4bu", xml: '<font><b/><u/><sz val="11"/><color theme="1"/><name val="Calibri"/></font>' },
   // 27 · the gross-mass declaration, set close at 9.5pt to come off one page.
   { key: "vg", xml: '<font><sz val="9.5"/><color theme="1"/><name val="Calibri"/></font>' },
   { key: "vgb", xml: '<font><b/><sz val="9.5"/><color theme="1"/><name val="Calibri"/></font>' },
@@ -170,8 +176,9 @@ const FONTS = [
      name at 34pt, the line under it at 13pt, both in the house maroon. */
   { key: "brandL", xml: '<font><b/><sz val="34"/><color rgb="FF8B0000"/><name val="Centaur"/><family val="1"/></font>' },
   { key: "brandsL", xml: '<font><sz val="13"/><color rgb="FF8B0000"/><name val="Centaur"/><family val="1"/></font>' },
-  { key: "letmn", xml: '<font><sz val="9"/><color rgb="FF8B0000"/><name val="Calibri"/></font>' },
-  { key: "letmnb", xml: '<font><b/><sz val="9"/><color rgb="FF8B0000"/><name val="Calibri"/></font>' },
+  // The contact strip at the foot of their letters: Calibri 11 in their red (V-7.13.0).
+  { key: "letmn", xml: '<font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>' },
+  { key: "letmnb", xml: '<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>' },
 ];
 const FILLS = [
   { key: "none", xml: '<fill><patternFill patternType="none"/></fill>' },
@@ -201,9 +208,10 @@ const frame = (sides, rgb) =>
 const BORDERS = [
   { key: "none", xml: "<border><left/><right/><top/><bottom/><diagonal/></border>" },
   {
+    // The default grid: thin black all round, as the client's workbooks rule (V-7.13.0).
     key: "thin",
-    xml: '<border><left style="thin"><color rgb="FFAEBCCB"/></left><right style="thin"><color rgb="FFAEBCCB"/></right>'
-      + '<top style="thin"><color rgb="FFAEBCCB"/></top><bottom style="thin"><color rgb="FFAEBCCB"/></bottom><diagonal/></border>',
+    xml: '<border><left style="thin"><color indexed="64"/></left><right style="thin"><color indexed="64"/></right>'
+      + '<top style="thin"><color indexed="64"/></top><bottom style="thin"><color indexed="64"/></bottom><diagonal/></border>',
   },
 ];
 /* A registered font as CSS, its size scaled by `k` — how a worksheet drawn as
