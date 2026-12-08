@@ -955,6 +955,15 @@ export const PRINT_CSS = `
   .cwd .hd2 { font-size: 8pt; margin-top: 8px; }
   .cwd .cl { margin-top: 10px; font-size: 10pt; }
 
+  /* The forms printed at their own sheet's size (above) are narrower than the
+     paper, and stood against the left margin with all the room left over down
+     the right — the packing declaration, the bill of lading annexure, the
+     shipping instructions, the export e-way bill, the bill regularisation
+     letter. They stand in the middle of the page instead, as Excel's "centre
+     on page horizontally" sets them, still at their own size. The Word copy
+     reads its indent from here, so it is centred too (V-7.13.1). */
+  .pkd, .cha, .sup, .bla, .si, .ewx, .cs, .ltb, .ebr { margin-left: auto !important; margin-right: auto !important; }
+
 ${GRID_CSS()}`;
 
 /* ---- Word ------------------------------------------------------------------

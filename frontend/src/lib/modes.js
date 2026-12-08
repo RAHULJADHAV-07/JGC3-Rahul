@@ -69,12 +69,22 @@ export function shipStepDone(ship, skip) {
    and its voyage, typed apart since V-7.12.0. A shipment saved before then has
    only the one box (`vessel`), which is read back into the two: the last word
    is the voyage when it carries a digit. */
-export const vesselText = (ship) => [ship?.shipName, ship?.voyage]
-  .map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+/* Printed as their copies print it: "CAPE SYROS VOYAGE 092E" — the word
+   VOYAGE between the two (V-7.13.1; it had been dropped, "CAPE SYROS 092E").
+   A voyage typed with the word already in front of it is not doubled. */
+const VOY = /^(?:voyage|voy)\b\.?:?\s*/i;
+export const vesselText = (ship) => {
+  const name = String(ship?.shipName || "").trim();
+  const voy = String(ship?.voyage || "").trim().replace(VOY, "");
+  return name && voy ? `${name} VOYAGE ${voy}` : name || voy;
+};
 
 export function splitVessel(ship) {
   const s = ship || {};
-  if (s.shipName != null || s.voyage != null) return { shipName: s.shipName || "", voyage: s.voyage || "" };
+  if (s.shipName != null || s.voyage != null) return { shipName: s.shipName || "", voyage: String(s.voyage || "").replace(VOY, "") };
+  // "CAPE SYROS VOYAGE 092E" / "XIN MEI ZHOU VOY 0FBIOE1NL" — split at the word.
+  const named = /^(.*?)\s*\b(?:voyage|voy)\b\.?:?\s*(.*)$/i.exec(String(s.vessel || "").trim());
+  if (named && named[1].trim()) return { shipName: named[1].trim(), voyage: named[2].trim() };
   const words = String(s.vessel || "").trim().split(/\s+/).filter(Boolean);
   if (words.length > 1 && /\d/.test(words[words.length - 1])) {
     return { shipName: words.slice(0, -1).join(" "), voyage: words[words.length - 1] };

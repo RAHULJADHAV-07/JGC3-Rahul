@@ -663,6 +663,51 @@ group("V-7.12.0", () => {
   check(A, "the LUT prints once given", C.statutoryLine(st.EXPORTER).includes("LUT No. AD27X DT 01.04.2026"));
 });
 
+// 10 · V-7.13.1 — the supplier PO without its blank column, the shipment
+// details on the custom invoice and the packing lists, the declaration signed
+group("V-7.13.1", () => {
+  const A = "V-7.13.1";
+  // 6 · only the print area (A:G) is drawn: no blank column H down the right.
+  const letter = (html("6", orderCtx712).match(/<div class="xlsheet letter-xl"[\s\S]*?<\/colgroup>/) || [""])[0];
+  // A:G, and A:H for Oswin, whose description is split into SIZE and LENGTH.
+  const area = String(C.supplierPoDocs(orderCtx712)[0].sheets?.[0]?.printArea || "");
+  const want = (area.match(/:([A-Z])\d+$/) || [, "G"])[1].charCodeAt(0) - 64;
+  check(A, "6 draws the columns of its print area and no more", (letter.match(/<col /g) || []).length === want,
+    `${(letter.match(/<col /g) || []).length} drawn, print area ${area}`);
+  check(A, "6's grid is the width of the sheet", /<table class="xl"[^>]*width:718px/.test(html("6", orderCtx712)));
+
+  // The shipment details as typed on Pre-Shipment Reports → Shipment details.
+  // `vessel` is the line saved before V-7.13.1, without the word VOYAGE.
+  const typed = (extra = {}) => ctxOf({ ...D, invoices: D.invoices.map((i) => (i.invoice_no === "DEMO/2" ? { ...i, ship: { ...i.ship,
+    blNo: "SFPM2605165498", blDate: "2026-05-19", shipName: "CAPE SYROS", voyage: "092E", vessel: "CAPE SYROS 092E", ...extra } } : i)) });
+  const sc = typed({ otherRef: "S/O 4471" });
+  const t18 = text(html("18", sc)), t19s = text(html("19", sc)), t20 = text(html("20", sc));
+  check(A, "18: Shipped Per CAPE SYROS VOYAGE 092E", t18.includes("CAPE SYROS VOYAGE 092E"), (t18.match(/Shipped Per[^:]{0,40}/) || [""])[0]);
+  check(A, "18: BL. NO. SFPM2605165498 DT. 19.05.2026", t18.includes("SFPM2605165498 DT. 19.05.2026"));
+  check(A, "18: Other Reference(s) as typed", /Other Reference\(s\): S\/O 4471/.test(t18), (t18.match(/Other Reference\(s\):.{0,20}/) || [""])[0]);
+  [["19", t19s], ["20", t20]].forEach(([no, t]) => {
+    check(A, `${no}: BL : SFPM2605165498 DT. 19.05.2026`, t.includes("BL : SFPM2605165498 DT. 19.05.2026"));
+    check(A, `${no}: Shipped per: CAPE SYROS VOYAGE 092E`, t.includes("Shipped per: CAPE SYROS VOYAGE 092E"), (t.match(/Shipped per:.{0,30}/) || [""])[0]);
+    check(A, `${no}: Other Reference(s) as typed`, /Other Reference\(s\): S\/O 4471/.test(t), (t.match(/Other Reference\(s\):.{0,20}/) || [""])[0]);
+  });
+  const x20 = cells("20", sc).map(String);
+  check(A, "20's Excel carries the BL, the ship and the reference",
+    x20.some((v) => v.includes("SFPM2605165498")) && x20.some((v) => v.includes("CAPE SYROS VOYAGE 092E")) && x20.includes("S/O 4471"));
+  check(A, "20 without another reference gives the whole box to its orders", !text(html("20", typed())).includes("Other Reference(s)"));
+  check(A, "a voyage typed with the word is not doubled", text(html("18", typed({ voyage: "VOYAGE 092E" }))).includes("CAPE SYROS VOYAGE 092E")
+    && !text(html("18", typed({ voyage: "VOYAGE 092E" }))).includes("VOYAGE VOYAGE"));
+
+  // 21 · 33 · signed and stamped, the date still typed under them.
+  ["21", "33"].forEach((no) => {
+    const h = html(no), t = text(h);
+    check(A, `${no}: the signature and the stamp are on the page`, /class="pkdsign"/.test(h) && /class="pkdstamp"/.test(h));
+    const pics = parts(no).flatMap((p) => p.sheets || [p.sheet]).flatMap((sh) => sh.images || []).map((i) => i.name);
+    check(A, `${no}: and on the Excel`, pics.includes("Signature") && pics.includes("Stamp"), pics.join(", "));
+    check(A, `${no}: the scan says who signs — the typed lines give way`, !t.includes("PROPRIETOR") && !t.includes("FOR JAIKVIN GLOBAL"));
+    check(A, `${no}: the date is still typed`, /Date: 01\.06\.2026/.test(t));
+  });
+});
+
 /* ---- write the papers out ---------------------------------------------------- */
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -682,6 +727,18 @@ const AUDIT = `<script>addEventListener("load", () => setTimeout(() => {
   document.querySelectorAll(".jg-doc").forEach((jd) => {
     const edge = jd.getBoundingClientRect().right - Math.min(6, parseFloat(getComputedStyle(jd).paddingRight) || 0);
     jd.querySelectorAll("table").forEach((t) => { const r = t.getBoundingClientRect(); if (r.right > edge + 2) out.push("runs off the paper: a table " + Math.round(r.right - edge) + "px past the margin"); });
+    /* Not stood against the left margin with the room left over down the
+       right (V-7.13.1): the outer tables are as far in from the right as from
+       the left, give or take 12 mm. */
+    if (!preview) {
+      const cs = getComputedStyle(jd), box = jd.getBoundingClientRect();
+      const inL = box.left + (parseFloat(cs.paddingLeft) || 0), inR = box.right - (parseFloat(cs.paddingRight) || 0);
+      const outer = [...jd.querySelectorAll("table")].filter((t) => !t.parentElement.closest("table") && t.getBoundingClientRect().width > 0);
+      if (outer.length) {
+        const l = Math.min(...outer.map((t) => t.getBoundingClientRect().left)), r = Math.max(...outer.map((t) => t.getBoundingClientRect().right));
+        if ((inR - r) - (l - inL) > 45) out.push("off centre: " + Math.round(inR - r) + "px clear on the right against " + Math.round(l - inL) + "px on the left");
+      }
+    }
   });
   const p = document.querySelector(".docprev-paper");
   if (p) { let r = 0; const l = p.getBoundingClientRect().left;

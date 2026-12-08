@@ -7,6 +7,18 @@
 
 export const RELEASES = [
   {
+    version: "7.13.1",
+    date: "2026-12-08",
+    notes: [
+      "Fixed: the suppliers' PO PDF had a wide empty band down the right — a column of their workbook that lies outside its print area was being drawn. Only the print area (A:G, A:H for Oswin) is drawn now, so the form fills the page.",
+      "PDF and Word: the forms printed at their own sheet's size — the packaging declaration (21, 33), BL annexure (24), shipping instructions (26), export e-way bill (29) and bill regularisation (40) — now stand in the middle of the page with equal margins, instead of against the left with the space left over on the right.",
+      "Packaging declaration (21 and 33): signed and stamped, in the PDF, the Word copy and the Excel. The signature carries \"For M/s. Jaikvin Global\" and \"Proprietor\", so those two typed lines give way to it; the date is still typed under it.",
+      "Shipped per prints as the client's copies have it — \"CAPE SYROS VOYAGE 092E\" — on the custom invoice, the packing list, the packing itemwise and every other paper, from the Ship name and Voyage No. boxes. A shipment saved earlier as \"CAPE SYROS 092E\" prints the word too.",
+      "Pre-Shipment Reports → Shipment details: a new box, Other reference(s), printed beside the buyer's orders as \"Other Reference(s):\" on the custom invoice, the packing list and — new — the packing itemwise.",
+      "Price list → Your Ref: the reference is kept with a new purchase price, and a save without one used to drop it silently. It now says so and waits until a new purchase price is typed or Your Ref is cleared, and when it will be kept it names the suppliers and the date from which their POs print it.",
+    ],
+  },
+  {
     version: "7.13.0",
     date: "2026-12-07",
     notes: [

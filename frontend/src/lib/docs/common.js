@@ -3259,7 +3259,7 @@ export const PL_P2_TOP = 26;                  // page 2's first goods line — 2
 export const PL_FORMS = {
   19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true },
   // The item-wise list prints the pipes' LEN (MM) as the list book does (V-7.13.0).
-  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", breakup: false, pipeLen: true },
+  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", otherRef: true, breakup: false, pipeLen: true },
   /* 32 · the buyer's copy of the list. The same frame as 19, headed with the
      buyer's own run of orders as 20 is, the goods under the trade names the
      buyer's papers use, no break-up of the weights at the foot — and signed and
@@ -3286,7 +3286,16 @@ export const PL_ONE_BODY = 42;
 export function plOrderBox(ctx, form, orderRef, s) {
   const box = (lines) => lines.map((line, i) => [i === 0 ? "Buyers Order No: " : "", line,
     i === 0 ? ["lt", "lrt"] : i === lines.length - 1 ? ["lb", "lrb"] : ["l", "lr"]]);
-  if (form.orders === "list") return box(wrapEven(poHeaderList(ctx), 34, 4));
+  /* The item-wise book (20) keeps the whole box for its orders until another
+     reference is typed for the shipment (Shipment details → Other
+     reference(s)), and then gives it the lower two lines, as the list book
+     (19) does (V-7.13.1). */
+  if (form.orders === "list" && !(form.otherRef && s.otherRef)) return box(wrapEven(poHeaderList(ctx), 34, 4));
+  if (form.orders === "list") {
+    const [o1, o2] = wrapEven(poHeaderList(ctx), 34, 2);
+    return [["Buyers Order No: ", o1, ["lt", "lrt"]], ["", o2, ["lb", "lrb"]],
+      ["Other Reference(s):", s.otherRef, ["lt", "lrt"]], ["", "", ["lb", "lrb"]]];
+  }
   const { orders, label2, other } = orderBox(orderRef, s.otherRef, 34, !!airOf(ctx));
   if (!label2) return box(orders);
   return [["Buyers Order No: ", orders[0], ["lt", "lrt"]], ["", orders[1], ["lb", "lrb"]],
@@ -3864,6 +3873,8 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
   const blank = (n) => Array.from({ length: n }, () => [1, "", "n"]);
   // The box an answer is ticked in, and the X that ticks it.
   const tick = (on) => [1, on ? "X" : "", "box"];
+  // The client's scans, once they have loaded (logo.js · primeLogo).
+  const signed = !!signImage(1);
 
   return [
     /* Rows 1-8 carry the letterhead. Both blocks on it float over those rows
@@ -3930,7 +3941,12 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
     R([10, "The container(s) covered by this document has / have been cleaned and is / are free from material of animal ", "n"]),
     R([10, "and / or plant origin and soil", "n"]),
     BLANK,
-    R([10, `FOR ${E.name}`.toUpperCase(), buyer ? "n" : "b"]),
+    /* Signed and stamped (V-7.13.1): the scans stand from this line down over
+       the room their form leaves for them (PKD_SIGN). The signature carries
+       "For M/s. Jaikvin Global" and "Proprietor" itself, so those two lines are
+       left clear under it, as the signed packing list (32) leaves them; the
+       date is still typed. Until the scans have loaded the lines are typed. */
+    { cells: [[10, signed ? "" : `FOR ${E.name}`.toUpperCase(), buyer ? "n" : "b"]], sg: 1 },
     // The room their form leaves for the stamp and the signature.
     BLANK,
     BLANK,
@@ -3940,13 +3956,22 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
        and there "PROPRIETOR" is wider than the column it is typed in and runs
        on across the ones beside it — merging them would clip the word. */
     ...(buyer
-      ? [R([10, "PROPRIETOR", "n"]),
+      ? [R([10, signed ? "" : "PROPRIETOR", "n"]),
         R(...blank(5), [1, "Date:", "n"], [4, ctx.inv.date ? ddmm(ctx.inv.date) : "", "n"])]
       : [BLANK,
-        R([1, "PROPRIETOR", "b"], ...blank(4), [1, "Date:", "n"],
+        R([1, signed ? "" : "PROPRIETOR", "b"], ...blank(4), [1, "Date:", "n"],
           [4, ctx.inv.date ? ddmm(ctx.inv.date) : "", "n"])]),
   ];
 }
+
+/* The signature and the stamp on the packaging declaration (21, 33), from the
+   top left of the "FOR …" line, in EMU: the signature in from the left margin
+   under where "FOR JAIKVIN GLOBAL" is typed, the stamp beside it. The sizes are
+   the packing list's (32), and both end above the date line. */
+export const PKD_SIGN = {
+  sign: { cx: 2230000, x: 66600, y: 20000 },
+  stamp: { cx: 692000, x: 2900000, y: 30000 },
+};
 
 /* ============================================================================
    22 · Letter to the CHA — the instruction the customs house agent prepares the
@@ -5907,8 +5932,16 @@ function edgesOf(border) {
 
 export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
   const rows = sheet.rows || [];
-  const ncol = Math.max(sheet.widths?.length || 0, ...rows.map((r) => (r || []).length));
-  const nat = Array.from({ length: ncol }, (_, i) => colPx(sheet.widths?.[i]));
+  /* Only what their sheet prints: the columns of its print area, less any it
+     hides. The supplier's order carries a column H past its print area (A:G);
+     drawn, it was an empty strip down the right of the PDF that pushed the
+     form off the middle of the page (V-7.13.1). */
+  const area = /^[A-Z]+\d+:([A-Z]+)\d+$/.exec(String(sheet.printArea || ""));
+  const lastCol = area ? colNo(area[1]) : Infinity;
+  const hiddenCol = new Set(sheet.hiddenCols || []);
+  const ncol = Math.min(lastCol, Math.max(sheet.widths?.length || 0, ...rows.map((r) => (r || []).length)));
+  const shown = (c) => !hiddenCol.has(c);
+  const nat = Array.from({ length: ncol }, (_, i) => (shown(i) ? colPx(sheet.widths?.[i]) : 0));
   const k = width / nat.reduce((a, b) => a + b, 0);
   const defH = Number(sheet.defaultRowHeight) || 12.75;
   const rowPx = rows.map((_, r) => (Number(sheet.heights?.[r]) || defH) * 96 / 72 * k);
@@ -5943,10 +5976,13 @@ export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
   const body = rows.map((row, r) => {
     const tds = [];
     for (let c = 0; c < ncol; c++) {
-      if (covered.has(`${r}:${c}`)) continue;
+      if (covered.has(`${r}:${c}`) || !shown(c)) continue;
       const cell = at(r, c);
       const s = cell.s || sheet.colStyle || {};
-      const [r2, c2] = span.get(`${r}:${c}`) || [r, c];
+      const [r2, cEnd] = span.get(`${r}:${c}`) || [r, c];
+      const c2 = Math.min(cEnd, ncol - 1);
+      let across = 0;
+      for (let j = c; j <= c2; j++) if (shown(j)) across += 1;
       // A merged run takes its outer edges from the cells along them.
       const e = edgesOf(s.border);
       const right = edgesOf(at(r, c2).s?.border).r;
@@ -5963,14 +5999,14 @@ export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
         `padding:0 ${(2 * k).toFixed(2)}px`, "line-height:1.15", "background:#fff",
         s.wrap ? "white-space:pre-wrap" : "white-space:pre",
         s.shrink ? "overflow:hidden" : "overflow:visible"].join(";");
-      const sp = `${r2 > r ? ` rowspan="${r2 - r + 1}"` : ""}${c2 > c ? ` colspan="${c2 - c + 1}"` : ""}`;
+      const sp = `${r2 > r ? ` rowspan="${r2 - r + 1}"` : ""}${across > 1 ? ` colspan="${across}"` : ""}`;
       const pic = picAt && picAt.key === `${r}:${c}` ? picAt.html : "";
       tds.push(`<td${sp} style="${css}${pic ? ";position:relative" : ""}">${pic}${esc(text)}</td>`);
     }
     return `<tr style="height:${rowPx[r].toFixed(2)}px">${tds.join("")}</tr>`;
   }).join("");
 
-  const cols = nat.map((w) => `<col style="width:${(w * k).toFixed(2)}px">`).join("");
+  const cols = nat.filter((_, i) => shown(i)).map((w) => `<col style="width:${(w * k).toFixed(2)}px">`).join("");
   return `<div class="xlsheet ${cls}" style="width:${width}px"><table class="xl" style="border-collapse:collapse;table-layout:fixed;width:${width}px;margin:0;background:#fff;color:#000">
     <colgroup>${cols}</colgroup>${body}</table></div>`;
 }
