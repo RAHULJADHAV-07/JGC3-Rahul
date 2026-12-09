@@ -11,7 +11,7 @@
    documents themselves live one to a file beside this one; lib/docs/index.js
    gathers them into the registry the app asks by number. */
 
-import { ADDR_ASPECT, LOGO_SRC, SIGN_SRC, STAMP_SRC, imgTag, logoImage, primeLogo, signImage, stampImage } from "../logo.js";
+import { ADDR_ASPECT, HEAD27_ASPECT, HEAD27_SRC, LOGO_SRC, SIGN_ASPECT, SIGN_SRC, STAMP_ASPECT, STAMP_SRC, head27Image, imgTag, logoImage, primeLogo, signImage, stampImage } from "../logo.js";
 import { colLetter, fontCss } from "../xlsx.js";
 import { calibriLines, calibriRunLines } from "../calibri.js";
 import { boreMm } from "../sequence.js";
@@ -282,20 +282,13 @@ export function withBlocks(ctx, rows) {
   return rows;
 }
 
-/* The supplier sheets (7, 8, 9) rule a band in above a row where the size
-   group changes — and where a block of the range opens (withBlocks), which
-   then heads the band with its own name ("… · M/F"). Returns the band's
-   label for a row, or null when the row carries straight on. `firstBand` is
-   the group the sheet's own header already names. */
-export function bandOpener(rows, firstBand) {
-  let band = firstBand;
-  return (r, i) => {
-    const g = String(r.it.group || "").trim();
-    const newBlock = !!r.blockHead && i > 0;
-    if (!newBlock && !(g && g !== band)) return null;
-    if (g) band = g;
-    return newBlock && !r.block.rest ? r.blockHead : (g || r.blockHead);
-  };
+/* The supplier sheets (7, 8, 9) rule a band in above a row where a block of
+   the range opens (withBlocks) and head it with the block's name ("… · M/F").
+   The old size bands (15 MM (1/2"), 20 MM (3/4") …) are no longer printed
+   (V-7.13.0). Returns the band's label for a row, or null when the row carries
+   straight on. The first row's block is named in the sheet's own header. */
+export function bandOpener() {
+  return (r, i) => (r.blockHead && i > 0 ? r.blockHead : null);
 }
 
 /* The same heading on a hand-built worksheet: the label boxed across the
@@ -1486,198 +1479,158 @@ export function ewItems(arr) {
     }));
 }
 
-export function eway10Block(ctx, sid, arr) {
-  const sp = supFor(ctx, sid);
-  const tr = transportInfo(ctx, sid);
-  const qty = sum(arr, "pieces");
-  const taxable = sum(arr, "valTotal");
-  const tax = supplierTax(ctx, sid);
-  const rateOf = (name) => tax.heads.find((h) => h.name === name)?.rate || 0;
-  /* The tax is keyed in to the whole rupee, as both their e-way formats round
-     it (₹7,278.00 on ₹40,432.50 at 18%). */
-  const cut = (name) => Math.round(taxable * rateOf(name));
-  const cgst = cut("CGST"), sgst = cut("SGST"), igst = cut("IGST");
-  const [sAddr1, sAddr2] = ewAddr(sp.addr);
-  const money = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const box = (v, cls = "") => `<td class="fld ${cls}">${v === "" ? "&nbsp;" : v}</td>`;
-  const ph = (v) => `<td class="fld ph">${esc(v)}</td>`;
+/* The form on their own sheet's grid (Numbering/10-E Way Bill - Format, V-7.13.0).
+   Every box on it lines up under the thirteen options of the transaction band:
+   the document boxes, the parties, the items, the totals, the transport and
+   part B all start and end on those same column edges. So the form is one
+   description here, a run at a time, and the page, the print and the worksheet
+   are all laid out from it. Before, the page drew each band as a table of its
+   own, and the boxes found their own widths and stopped lining up.
 
-  const party = (title, right, name, gstin, state, addr1, addr2, place, pin, pinState) => `
-      <tr><td class="hd" colspan="2">${title}</td><td class="hd" colspan="3">${right}</td></tr>
-      <tr><td class="lbl">Name</td>${box(esc(name))}<td class="lbl">Address</td>${box(esc(addr1), "wide")}<td></td></tr>
-      <tr><td class="lbl">GSTIN</td>${box(esc(gstin))}<td class="lbl"></td>${box(esc(addr2), "wide")}<td></td></tr>
-      <tr><td class="lbl">State</td>${box(esc(state))}<td class="lbl">Place</td>${box(esc(place), "wide")}<td></td></tr>
-      <tr><td></td><td></td><td class="lbl">Pincode</td>${box(esc(pin))}${box(esc(pinState), "c")}</tr>`;
+   A spec is the edges to rule ("lrtb", or "-" for none), then what the run is
+   set in: "b" bold, "i" italic, "g" grey (what the operator still keys in),
+   "c" / "r" where it is not set left, "w" wrapped. A fourth element carries the
+   cell's figure for the sheet: { n: value, fmt } or { f: formula }. */
+export const EW10_W = [17.1, 9.5, 7.7, 14.6, 8.4, 7.2, 10, 8, 9.2, 9.2, 9.2, 6, 9.6];
 
-  return `<div class="ew">
-    <table class="ewtop"><tr><td class="b">EWAY BILL FORMAT</td>
-      <td class="c">E - WAY BILL SYSTEM<br>e - WayBill Entry Form</td></tr></table>
+const EW10_ALIGN = { c: "center", r: "right", l: "left" };
 
-    <div class="lbl">Transaction details</div>
-    <table class="ewband"><tr>
-      <td class="b">Transaction&nbsp; Type</td><td class="i">Outward</td><td class="i on">Inward</td>
-      <td class="b">Sub Type</td><td class="i on">Supply</td><td class="i">Export</td><td class="i">Job Work</td>
-      <td class="i">SKD / CKD</td><td class="i">Recipient Not Known</td><td class="i">For Own Use</td>
-      <td class="i">Exhibition Or Fairs</td><td class="i">Line Sales</td><td class="i">Others</td></tr></table>
-
-    <table class="ewline"><tr>
-      <td class="lbl">Document Type</td>${ph("Tax Invoice")}
-      <td class="lbl">Document No</td>${ph("Your Tax Invoice No")}
-      <td class="lbl">Document Date</td>${ph("Your Tax Invoice Date")}</tr></table>
-
-    <table class="ewgrid">
-      ${party("Bill From", "Despatch From", sp.name, sp.gstin, sp.state || "DAMAN AND DIU",
-    sAddr1, sAddr2, sp.place, sp.pin, sp.state || "DAMAN AND DIU")}
-      <tr class="gap"><td colspan="5"></td></tr>
-      ${party("Bill To", "Ship To", ctx.EXPORTER.name, ctx.EXPORTER.gstin, "MAHARASHTRA",
-    ewShipTo(ctx).name, ewShipTo(ctx).addr, ewShipTo(ctx).place, ewShipTo(ctx).pin, ewShipTo(ctx).state)}
-    </table>
-
-    <div class="lbl">Item Details</div>
-    <table class="ewitems">
-      <tr class="hd"><td>Product Name</td><td>Descripton</td><td>HSN</td><td>Quantity</td><td>Unit</td>
-        <td>Value/Taxable<br>Value(RS)</td><td colspan="4">Tax Rate (C+S+I+C)</td></tr>
-      ${ewItems(arr).map((g) => `<tr>${box(esc(g.name))}${box(esc(g.name))}${box(esc(g.hsn), "c")}${box(g.qty, "c")}${box("PCS", "c")}
-        ${box(money(g.value), "c")}${box(money(rateOf("CGST") * 100), "c")}${box(money(rateOf("SGST") * 100), "c")}${box(money(rateOf("IGST") * 100), "c")}${box("0.00", "c")}</tr>`).join("")}
-    </table>
-
-    <table class="ewtot">
-      <tr class="hd"><td>Total Amt / Taxable Amt</td><td>CGST Amount</td><td>SGST Amount</td>
-        <td>IGST Amount</td><td>CESS Amount</td><td>Total Inv . Value</td></tr>
-      <tr>${box(money(taxable), "c")}${box(money(cgst), "c")}${box(money(sgst), "c")}
-        ${box(money(igst), "c")}${box("0.00", "c")}${box(money(taxable + cgst + sgst + igst), "c")}</tr>
-    </table>
-
-    <div class="lbl">Transportation Details</div>
-    <table class="ewline"><tr>
-      <td class="lbl">Transpoter Name</td>${box(esc(tr.name === "—" ? "" : tr.name), "c")}
-      <td class="lbl">Transpoter ID</td>${box(esc(tr.transportId || ""), "c")}
-      <td class="lbl">Approximate Distance (inKM)</td>${box("", "c")}</tr></table>
-
-    <div class="lbl">PART - B</div>
-    <table class="ewpart">
-      <tr><td class="lbl">Mode</td><td class="fld c on">Road</td><td class="fld c">Rail</td><td class="fld c">Air</td><td class="fld c">Ship</td></tr>
-      <tr><td class="lbl">Vehicle Type</td><td class="fld c on">Regular</td><td class="fld c" colspan="3">Over Dimensional Cargo</td></tr>
-      <tr><td class="lbl">Vehicle No</td>${tr.veh && tr.veh !== "—"
-    ? `<td class="fld c" colspan="4">${esc(tr.veh)}</td>`
-    : `<td class="fld c ph" colspan="4">Please give the Truck Number Here</td>`}</tr>
-      <tr><td class="lbl">Transpoter Doc. No &amp; Date</td><td class="fld c ph" colspan="2">LR Number</td>
-        <td class="fld c ph" colspan="2">LR Date</td></tr>
-    </table>
-  </div>`;
+export function ew10Style(spec) {
+  const [edges, ...flags] = String(spec).split(" ");
+  const align = flags.map((f) => EW10_ALIGN[f]).find(Boolean);
+  const font = flags.includes("b") ? "calb" : flags.includes("i") ? "cali" : flags.includes("g") ? "calgy" : "cal";
+  return {
+    font, border: edges === "-" ? false : edges, valign: "center",
+    ...(flags.includes("w") ? { wrap: true } : {}),
+    ...(align ? { align } : {}),
+  };
 }
 
-/* The same form as a worksheet. Thirteen columns carry every band of it: the
-   thirteen transaction-type options set the grid, and each of the other bands
-   is a run of merged cells across the same thirteen — which is what keeps the
-   boxes under one another instead of each table finding its own edges.
+export function ew10Class(spec) {
+  const [edges, ...flags] = String(spec).split(" ");
+  return [...(edges === "-" ? [] : [...edges].map((e) => `e${e}`)), ...flags.map((f) => `f${f}`)].join(" ");
+}
 
-   The figures are live: the item's taxable value drives the IGST and the
-   invoice total, so an operator who corrects a quantity or a value in the
-   sheet before keying it in sees the tax follow.                            */
-export const EW = {                                     // the form's own styles
-  b: { font: "refb", border: false, valign: "center" },
-  lbl: { font: "ref", border: false, valign: "center" },
-  lblW: { font: "ref", border: false, valign: "center", wrap: true },
-  hd: { font: "ref", border: false, valign: "bottom" },
-  hdC: { font: "ref", border: false, align: "center", valign: "bottom", wrap: true },
-  sys: { font: "ref", border: false, align: "center", valign: "center" },
-  fld: { font: "ref", border: "box", valign: "center", wrap: true },
-  fldC: { font: "ref", border: "box", align: "center", valign: "center", wrap: true },
-  ph: { font: "refgy", border: "box", valign: "center", wrap: true },
-  phC: { font: "refgy", border: "box", align: "center", valign: "center", wrap: true },
-  num: { font: "ref", border: "box", align: "center", valign: "center", fmt: "int" },
-  money: { font: "ref", border: "box", align: "center", valign: "center", fmt: "num" },
-  bandB: { font: "refb", border: "tb", align: "center", valign: "center", wrap: true },
-  bandI: { font: "refi", border: "tb", align: "center", valign: "center", wrap: true },
-  bandOn: { font: "refb", border: "tb", align: "center", valign: "center", wrap: true },
-  optOn: { font: "refb", border: "box", align: "center", valign: "center" },
-  opt: { font: "refi", border: "box", align: "center", valign: "center" },
-};
-
-export function eway10Sheet(ctx, sid, arr) {
+export function ew10Rows(ctx, sid, arr) {
   const sp = supFor(ctx, sid);
   const tr = transportInfo(ctx, sid);
-  const [sAddr1, sAddr2] = ewAddr(sp.addr);
   const tax = supplierTax(ctx, sid);
-  const ratePc = (name) => Number(((tax.heads.find((h) => h.name === name)?.rate || 0) * 100).toFixed(2));
-  const G = formGrid(13);
-  const { row, gap } = G;
-  const cell = (v, s, extra) => [1, { v, s, ...extra }];
-  const run = (span, v, s, extra) => [span, { v, s, ...extra }];
+  const rate = (name) => tax.heads.find((h) => h.name === name)?.rate || 0;
+  const items = ewItems(arr);
+  const taxable = items.reduce((a, g) => a + g.value, 0);
+  /* The tax is keyed in to the whole rupee, as both their e-way formats round
+     it (₹169883.00 on ₹943795.30 at 18%). */
+  const cut = (name) => Math.round(taxable * rate(name));
+  const cgst = cut("CGST"), sgst = cut("SGST"), igst = cut("IGST");
+  const [sAddr1, sAddr2] = ewAddr(sp.addr);
+  const to = ewShipTo(ctx);
+  const up = (v) => String(v || "").toUpperCase();
+  const R = (h, ...cells) => ({ h, cells });
+  const GAP = R(15, [13, "", "-"]);
+  const box = "lrtb";
+  const fig = (n, fmt = "dec2") => ({ n: Number(n) || 0, fmt });
 
-  /* Bill From / Bill To — label, box, label, box, and the state at the right,
-     the five fields the portal puts on each of these lines. */
-  const party = (title, right, p) => {
-    row([run(5, title, EW.hd), run(8, right, EW.hd)]);
-    row([run(2, "Name", EW.lbl), run(3, p.name, EW.fld), run(1, "Address", EW.lbl), run(5, p.addr1, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "GSTIN", EW.lbl), run(3, p.gstin, EW.fld), run(1, "", EW.lbl), run(5, p.addr2, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "State", EW.lbl), run(3, p.state, EW.fld), run(1, "Place", EW.lbl), run(5, p.place, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "", EW.lbl), run(3, "", EW.lbl), run(1, "Pincode", EW.lbl), run(5, p.pin, EW.fld), run(2, p.pinState, EW.fldC)]);
+  /* Bill From / Bill To on the left, Despatch From / Ship To on the right; the
+     pincode and its state share one box, the state after a bar (V-7.13.0). */
+  const party = (title, right, p) => [
+    R(15, [6, title, "-"], [7, right, "-"]),
+    R(15, [1, "Name", "-"], [5, p.name, box], [2, "Address", "- r"], [5, p.addr1, box]),
+    R(15, [1, "GSTIN", "-"], [5, p.gstin, box], [2, "", "-"], [5, p.addr2, box]),
+    R(15, [1, "State", "-"], [5, up(p.state), box], [2, "Place", "- r"], [5, p.place, box]),
+    R(15, [6, "", "-"], [2, "Pincode", "- r"], [5, [p.pin, up(p.state)].filter(Boolean).join(" | "), box]),
+  ];
+  // The band: the transaction type in one box, the sub type in the other.
+  const band = (v, at, on) => {
+    const edge = at === 0 || at === 3 ? "ltb" : at === 2 || at === 12 ? "rtb" : "tb";
+    return [1, v, `${edge} ${at === 0 ? "b" : at === 3 ? "b c" : on ? "b c w" : "i c w"}`];
   };
-
-  row([run(4, "EWAY BILL FORMAT", EW.b), run(3, "", EW.lbl), run(6, "E - WAY BILL SYSTEM", EW.sys)]);
-  row([run(7, "", EW.lbl), run(6, "e - WayBill Entry Form", EW.sys)]);
-  gap();
-  row([run(4, "Transaction details", EW.lbl)]);
-  row([cell("Transaction  Type", EW.bandB), cell("Outward", EW.bandI), cell("Inward", EW.bandOn),
-    cell("Sub Type", EW.bandB), cell("Supply", EW.bandOn), cell("Export", EW.bandI), cell("Job Work", EW.bandI),
-    cell("SKD / CKD", EW.bandI), cell("Recipient Not Known", EW.bandI), cell("For Own Use", EW.bandI),
-    cell("Exhibition Or Fairs", EW.bandI), cell("Line Sales", EW.bandI), cell("Others", EW.bandI)]);
-  gap();
-  row([run(2, "Document Type", EW.lbl), run(3, "Tax Invoice", EW.ph),
-    run(2, "Document No", EW.lbl), run(2, "Your Tax Invoice No", EW.ph),
-    run(2, "Document Date", EW.lbl), run(2, "Your Tax Invoice Date", EW.ph)]);
-  gap();
-
-  party("Bill From", "Despatch From", {
-    name: sp.name || "", gstin: sp.gstin || "", state: sp.state || "DAMAN AND DIU",
-    addr1: sAddr1, addr2: sAddr2, place: sp.place || "", pin: sp.pin || "", pinState: sp.state || "DAMAN AND DIU",
-  });
-  gap(9);
-  party("Bill To", "Ship To", {
-    name: ctx.EXPORTER.name, gstin: ctx.EXPORTER.gstin, state: "MAHARASHTRA",
-    addr1: ewShipTo(ctx).name, addr2: ewShipTo(ctx).addr, place: ewShipTo(ctx).place,
-    pin: ewShipTo(ctx).pin, pinState: ewShipTo(ctx).state,
-  });
-  gap();
-
-  row([run(4, "Item Details", EW.lbl)]);
-  row([run(2, "Product Name", EW.hdC), run(2, "Descripton", EW.hdC), run(1, "HSN", EW.hdC),
-    run(1, "Quantity", EW.hdC), run(1, "Unit", EW.hdC), run(2, "Value/Taxable\nValue(RS)", EW.hdC),
-    run(4, "Tax Rate (C+S+I+C)", EW.hdC)], 26);
-  const item = G.at() + 1;
-  ewItems(arr).forEach((g) => row([run(2, g.name, EW.fld), run(2, g.name, EW.fld), run(1, g.hsn, EW.fldC, { t: "s" }),
-    run(1, g.qty, EW.num, { t: "n" }), run(1, "PCS", EW.fldC),
-    run(2, g.value, EW.money, { t: "n" }),
-    run(1, ratePc("CGST"), EW.money, { t: "n" }), run(1, ratePc("SGST"), EW.money, { t: "n" }),
-    run(1, ratePc("IGST"), EW.money, { t: "n" }), run(1, 0, EW.money, { t: "n" })], 25.5));
-  const itemEnd = G.at();
-  // The bill's taxable value is every item line's; the tax is worked on it whole.
-  const val = `SUM(H${item}:H${itemEnd})`;
-  gap();
-
-  row([run(3, "Total Amt / Taxable Amt", EW.hdC), run(2, "CGST Amount", EW.hdC), run(2, "SGST Amount", EW.hdC),
-    run(2, "IGST Amount", EW.hdC), run(2, "CESS Amount", EW.hdC), run(2, "Total Inv . Value", EW.hdC)]);
-  const tot = G.at() + 1;
-  row([[3, { f: val, s: EW.money }],
-    [2, { f: `ROUND(${val}*J${item}/100,0)`, s: EW.money }], [2, { f: `ROUND(${val}*K${item}/100,0)`, s: EW.money }],
-    [2, { f: `ROUND(${val}*L${item}/100,0)`, s: EW.money }], run(2, 0, EW.money, { t: "n" }),
-    [2, { f: `A${tot}+D${tot}+F${tot}+H${tot}+J${tot}`, s: EW.money }]]);
-  gap();
-
-  row([run(4, "Transportation Details", EW.lbl)]);
-  row([run(2, "Transpoter Name", EW.lbl), run(3, tr.name === "—" ? "" : tr.name, EW.fldC),
-    run(2, "Transpoter ID", EW.lbl), run(2, tr.transportId || "", EW.fldC),
-    run(2, "Approximate Distance (inKM)", EW.lblW), run(2, "", EW.fldC)]);
-  gap();
-
-  row([run(4, "PART - B", EW.lbl)]);
-  row([run(3, "Mode", EW.lbl), run(3, "Road", EW.optOn), run(3, "Rail", EW.opt), run(2, "Air", EW.opt), run(2, "Ship", EW.opt)]);
-  row([run(3, "Vehicle Type", EW.lbl), run(3, "Regular", EW.optOn), run(7, "Over Dimensional Cargo", EW.opt)]);
+  const opts = [["Transaction  Type"], ["Outward"], ["Inward", 1], ["Sub Type"], ["Supply", 1], ["Export"],
+    ["Job Work"], ["SKD / CKD"], ["Recipient Not Known"], ["For Own Use"], ["Exhibition Or Fairs"],
+    ["Line Sales"], ["Others"]];
   const veh = tr.veh && tr.veh !== "—";
-  row([run(3, "Vehicle No", EW.lbl), run(10, veh ? tr.veh : "Please give the Truck Number Here", veh ? EW.fldC : EW.phC)]);
-  row([run(3, "Transpoter Doc. No & Date", EW.lbl), run(5, "LR Number", EW.phC), run(5, "LR Date", EW.phC)]);
+
+  return [
+    R(15, [4, "EWAY BILL FORMAT", "- b"], [1, "", "-"], [5, "E - WAY BILL SYSTEM", "- c"]),
+    R(15, [5, "", "-"], [5, "e - WayBill Entry Form", "- c"]),
+    R(15, [4, "Transaction details", "-"]),
+    R(48, ...opts.map(([v, on], i) => band(v, i, on))),
+    R(12, [13, "", "-"]),
+    R(18, [1, "Document Type", "-"], [2, "Tax Invoice", `${box} g c`], [1, "Document No", "-"],
+      [3, "Your Tax Invoice No", `${box} g c`], [2, "Document Date", "-"],
+      [4, "Your Tax Invoice Date", `${box} g c`]),
+    R(12, [13, "", "-"]),
+    ...party("Bill From", "Despatch From", {
+      name: sp.name || "", gstin: sp.gstin || "", state: sp.state || "DAMAN AND DIU",
+      addr1: sAddr1, addr2: sAddr2, place: sp.place || "", pin: sp.pin || "",
+    }),
+    GAP,
+    ...party("Bill To", "Ship To", {
+      name: ctx.EXPORTER.name, gstin: ctx.EXPORTER.gstin, state: "MAHARASHTRA",
+      addr1: to.name, addr2: to.addr, place: to.place, pin: to.pin,
+    }),
+    GAP,
+    R(15, [4, "Item Details", "-"]),
+    R(32, [1, "Product Name", "-"], [2, "Descripton", "- c"], [1, "HSN", "- c"], [2, "Quantity", "- c"],
+      [1, "Unit", "- c"], [2, "Value/Taxable Value(RS)", "- c w"], [4, "Tax Rate (C+S+I+C)", "- c"]),
+    ...items.map((g) => R(g.name.length > 14 ? 30 : 16, [1, g.name, `${box} w`], [2, g.name, `${box} w`],
+      [1, g.hsn, `${box} c`], [2, String(g.qty), `${box} c`, fig(g.qty, "int0")], [1, "PCS", `${box} c`],
+      [2, g.value.toFixed(2), `${box} c`, fig(g.value)],
+      ...["CGST", "SGST", "IGST"].map((h) => [1, (rate(h) * 100).toFixed(2), `${box} c`, fig(rate(h) * 100)]),
+      [1, "0.00", `${box} c`, fig(0)])),
+    GAP,
+    R(15, [3, "Total Amt / Taxable Amt", "- c"], [2, "CGST Amount", "- c"], [2, "SGST Amount", "- c"],
+      [2, "IGST Amount", "- c"], [2, "CESS Amount", "- c"], [2, "Total Inv . Value", "- c"]),
+    R(16, [3, taxable.toFixed(2), `${box} c`, { tot: "val" }], [2, cgst.toFixed(2), `${box} c`, { tot: "CGST" }],
+      [2, sgst.toFixed(2), `${box} c`, { tot: "SGST" }], [2, igst.toFixed(2), `${box} c`, { tot: "IGST" }],
+      [2, "0.00", `${box} c`, fig(0)], [2, (taxable + cgst + sgst + igst).toFixed(2), `${box} c`, { tot: "inv" }]),
+    GAP,
+    R(15, [4, "Transportation Details", "-"]),
+    R(18, [2, "Transpoter Name", "-"], [2, tr.name === "—" ? "" : tr.name || "", `${box} c w`],
+      [2, "Transpoter ID", "- c"], [2, tr.transportId || "", `${box} c`],
+      [3, "Approximate Distance (inKM)", "- c"], [2, "", `${box} c`]),
+    GAP,
+    R(15, [4, "PART - B", "-"]),
+    R(16, [2, "", "-"], [2, "Mode", "-"], [1, "Road", `${box} c b`], [1, "Rail", `${box} c`],
+      [1, "Air", `${box} c`], [1, "Ship", `${box} c`]),
+    R(16, [2, "", "-"], [2, "Vehicle Type", "-"], [1, "Regular", `${box} c b`],
+      [3, "Over Dimensional Cargo", `${box} c`]),
+    R(16, [2, "", "-"], [2, "Vehicle No", "-"],
+      [4, veh ? tr.veh : "Please give the Truck Number Here", `${box} c${veh ? "" : " g"}`]),
+    R(16, [2, "", "-"], [2, "Transpoter Doc. No & Date", "-"], [2, "LR Number", `${box} c g`],
+      [2, "LR Date", `${box} c g`]),
+  ];
+}
+
+export function eway10Block(ctx, sid, arr) {
+  const total = EW10_W.reduce((a, x) => a + x, 0);
+  const colg = EW10_W.map((x) => `<col style="width:${((x / total) * 100).toFixed(3)}%">`).join("");
+  const body = ew10Rows(ctx, sid, arr).map((r) => `<tr style="height:calc(var(--ewpt) * ${r.h})">${r.cells.map(([span, v, spec]) => {
+    const cls = ew10Class(spec);
+    return `<td${cls ? ` class="${cls}"` : ""}${span > 1 ? ` colspan="${span}"` : ""}>${esc(v) || "&nbsp;"}</td>`;
+  }).join("")}</tr>`).join("");
+  return `<div class="ew"><table><colgroup>${colg}</colgroup>${body}</table></div>`;
+}
+
+/* The same form as a worksheet, from the same rows. The figures are live: the
+   items' taxable value drives the tax and the invoice total, so an operator who
+   corrects a quantity or a value before keying it in sees the tax follow. */
+export function eway10Sheet(ctx, sid, arr) {
+  const G = formGrid(13);
+  const rows = ew10Rows(ctx, sid, arr);
+  // Where the item lines sit, for the totals' formulas: the value is column H,
+  // the CGST / SGST / IGST rates J, K and L.
+  const first = rows.findIndex((r) => r.cells[0][1] === "Product Name") + 2;
+  const last = rows.findIndex((r) => r.cells[0][1] === "Total Amt / Taxable Amt") - 1;
+  const val = `SUM(H${first}:H${last})`;
+  const tot = rows.findIndex((r) => r.cells[0][3]?.tot) + 1;
+  const formula = { val, CGST: `ROUND(${val}*J${first}/100,0)`, SGST: `ROUND(${val}*K${first}/100,0)`,
+    IGST: `ROUND(${val}*L${first}/100,0)`, inv: `A${tot}+D${tot}+F${tot}+H${tot}+J${tot}` };
+  rows.forEach((r) => G.row(r.cells.map(([span, v, spec, x]) => {
+    const s = ew10Style(spec);
+    if (x?.tot) return [span, { f: formula[x.tot], s: { ...s, fmt: "dec2" } }];
+    if (x && "n" in x) return [span, { v: x.n, t: "n", s: { ...s, fmt: x.fmt } }];
+    return [span, { v, s, ...(/^\d+$/.test(v) ? { t: "s" } : {}) }];
+  }), r.h));
 
   // One supplier's bill is one page, as the preview prints it.
   return oneIfClose(fitSheet({
@@ -1685,12 +1638,13 @@ export function eway10Sheet(ctx, sid, arr) {
     rows: G.rows,
     merges: G.merges,
     heights: G.heights,
-    widths: [12, 10, 10, 10, 10, 12, 10, 10, 12, 12, 12, 10, 12],
+    widths: EW10_W,
     defaultRowHeight: 15,
-    colStyle: { font: "ref", border: false, valign: "center" },
+    colStyle: { font: "cal", border: false, valign: "center" },
     page: {
-      paper: 9, orientation: "landscape", fit: true, fitH: 0,
-      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+      // A bill to a page, as their format prints.
+      paper: 9, orientation: "landscape", fit: true, fitW: 1, fitH: 1,
+      margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
     },
   }, { widen: false }));
 }
@@ -1791,36 +1745,72 @@ export function despatchTable(ctx, arr) {
     if (!g) groups.push(g = { key, rows: [], name: r.block?.rest ? "" : String(r.block?.name || "").trim() });
     g.rows.push(r);
   });
-  const rows = groups.map((g) => {
-    const nos = runsOf(g.rows);
-    return [g.name || ewGoods(g.rows), String(sum(g.rows, "boxes")), nos ? [mark, `Nos.: ${nos}`].filter(Boolean).join(" ") : ""];
-  }).filter((r) => r[1] !== "0" || r[2]);
-  return { rows, total: ["Total", String(sum(arr, "boxes")), ""] };
+  /* Each group's own figures as well, for the pickup letter (11A): its
+     gross weight and its volume beside the packages and the numbers. */
+  const kept = groups.map((g) => ({
+    item: g.name || ewGoods(g.rows), boxes: sum(g.rows, "boxes"), mark, nos: runsOf(g.rows),
+    gross: sum(g.rows, "grossTotal"), vol: sum(g.rows, "volTotal"),
+  })).filter((g) => g.boxes || g.nos);
+  const rows = kept.map((g) => [g.item, String(g.boxes), g.nos ? [mark, `Nos.: ${g.nos}`].filter(Boolean).join(" ") : ""]);
+  return { rows, total: ["Total", String(sum(arr, "boxes")), ""], groups: kept };
 }
 
 /* The letterhead itself — the name in Centaur maroon with the mark against the
    right margin, the rule in the house red, and the contact strip along the
    foot. Both letters in the library are printed on it. */
-export const letterheadBlock = (E) => `<table class="dlhead"><tr>
+export const letterheadBlock = (E) => (HEAD27_SRC
+  /* Their own printed letterhead (V-7.13.0) — the scan every letter of theirs
+     is headed with (Docs/Jaikvin Process/Numbering/11, 14, 15, 16, 27), the
+     name in red capitals over MERCHANT EXPORTERS, the mark against the right
+     margin — across the width of the text, then the red rule. */
+  ? `<div class="vghead">${imgTag(HEAD27_SRC, "vghimg lhimg")}</div><div class="rule"></div>`
+  : `<table class="dlhead"><tr>
       <td><div class="brand">${esc(E.name)}</div><div class="sub">${esc(E.sub || "Merchant Exporters")}</div></td>
       <td class="lg">${imgTag(LOGO_SRC)}</td></tr></table>
-    <div class="rule"></div>`;
+    <div class="rule"></div>`);
 
+/* Their contact strip, line for line as the printed letterhead sets it
+   (Numbering/11, 14–16): the telephone against the right margin, the IEC a
+   line down on the left, the mail a line further on the right, the GSTIN
+   under the IEC, and the address the last line, right. */
 export const letterFootBlock = (E) => `<div class="dlfootwrap"><div class="rule"></div>
-    <table class="dlfoot"><tr>
-      <td><div>${esc(E.iec)}</div><div class="b">${esc(E.gstin)}</div></td>
-      <td class="r"><div>+91-${esc(E.tel)}</div><div class="b">${esc(E.email)}</div><div>${esc(E.addr)}</div></td>
-    </tr></table></div>`;
+    <table class="dlfoot">
+      <tr><td></td><td class="r">+91-${esc(E.tel)}</td></tr>
+      <tr><td>${esc(E.iec)}</td><td></td></tr>
+      <tr><td></td><td class="r b">${esc(E.email)}</td></tr>
+      <tr><td class="b">${esc(E.gstin)}</td><td></td></tr>
+      <tr><td colspan="2" class="r">${esc(E.footAddr || E.addr)}</td></tr>
+    </table></div>`;
+
+/* Where the signature block and the stamp stand on each kind of letter,
+   measured off the client's own copies: [mm from the left of the text, mm
+   across]. The block reads "For M/s. … Proprietor- …" itself, so it takes the
+   place of the typed lines.
+     std    — the block at the left, the stamp to its right, over the date
+              (Numbering/14 SCOMET; also 16A and the despatch letter, 11).
+     sdf    — the stamp after the date and the block after "Signature :",
+              both on the date line (Numbering/15).
+     rodtep — the same two, standing over the date line (Numbering/16). */
+export const SIGN_LAYOUTS = {
+  std: { sign: [3.5, 52], stamp: [86.6, 24] },
+  sdf: { stamp: [53, 24], sign: [121, 62], inline: true },
+  rodtep: { stamp: [54, 24.7], sign: [112.7, 62] },
+};
+const layOf = (lay) => SIGN_LAYOUTS[lay] || SIGN_LAYOUTS.std;
+const sgHigh = (k, w) => w / (k === "sign" ? SIGN_ASPECT : STAMP_ASPECT);
+const sgTall = (L) => Math.max(...Object.entries(L).filter(([k]) => k !== "inline").map(([k, [, w]]) => sgHigh(k, w)));
+
+/* The date line under a declaration (15, 16): "Date", its colon and the
+   date, then "Signature :", at the stops their copies type them at. */
+const SG_STOPS_MM = [13.4, 12, 63.6, 26];
+export const signDateHtml = (ctx) => `<p class="sgdate">${["Date", ":", ddmm(ctx.inv.date), "Signature"]
+  .map((t, i) => `<span style="width:${SG_STOPS_MM[i]}mm">${esc(t)}</span>`).join("")}<span>:</span></p>`;
 
 /* Both letters that end this way — the undertaking, then the signature over
-   the printed name, then the date and the space for the signature itself.
-   Laid as the page lays them (doc15.js · letterSignBlock): the two typed lines
-   together a good space under the text, then the date line. */
-export function letterSignRows(G, ctx, E, { dated = true, signed = false, order = "sign-stamp" } = {}) {
-  /* By air the declarations go out signed and stamped, as the client's own
-     copies do (Docs/JG_Air_Docs) — the scanned block already reads "For M/s.
-     … Proprietor- …", so it stands in for the typed lines. */
-  const sg = signed ? letterSignImages(G, { order }) : null;
+   the printed name, then the date and the space for the signature itself. */
+export function letterSignRows(G, ctx, E, { dated = true, signed = false, lay = "std" } = {}) {
+  const L = layOf(lay);
+  const sg = signed ? letterSignImages(G, { lay }) : null;
   if (!sg) {
     G.gap(DL_SIGN_GAP);
     G.row([[6, { v: `For M/s. ${E.name}`, s: DL.body }]]);
@@ -1829,53 +1819,99 @@ export function letterSignRows(G, ctx, E, { dated = true, signed = false, order 
   }
   // A letter dated at its head (16A) is signed without the date line.
   if (dated) {
-    G.row([[6, { v: `Date   :   ${ddmm(ctx.inv.date)}        Signature   :`, s: DL.body }]]);
-    G.gap();
+    signDateRow(G, ctx);
+    if (!(sg && L.inline)) G.gap();
   }
   return sg;
 }
 
-/* The space the page leaves over the typed signature lines: the paragraph's
-   16px under it and .dl.a4 .sign's 64px over them, in points. The A4 page is a
-   flex column, so the two add rather than collapse into one. */
+/* The date line on the worksheet: "Date" in the narrow first column, the
+   colon at the head of the next with the date a stop further on, and
+   "Signature :" set in from the fourth, as near the page's stops as the
+   grid allows. */
+function signDateRow(G, ctx) {
+  const pt = G.t12 || !G.a4 ? 12 : 11;
+  const spacePx = 0.226 * pt * (96 / 72);
+  const pad = " ".repeat(Math.max(1, Math.round((SG_STOPS_MM[1] * 96 / 25.4 - 6) / spacePx)));
+  G.row([[1, { v: "Date", s: DL.body }], [2, { v: `:${pad}${ddmm(ctx.inv.date)}`, s: DL.body }],
+    [3, { v: "Signature   :", s: { ...DL.body, indent: 2 } }]]);
+}
+
+/* The space the page leaves over the typed signature lines. */
 export const DL_SIGN_GAP = 12 + 48;
 
-/* The signature block and the stamp on a declaration, sized as they stand on
-   the client's air copies: the block about 1¾ inches across, the stamp about
-   ¾ of an inch round. EMU, 914400 to the inch. */
+/* The block and the stamp at the size their air copies carry them, for the
+   forms that are not letters (13). EMU, 914400 to the inch. */
 export const DL_SIGN_CX = 1600200;
 export const DL_STAMP_CX = 685800;
 const EMU_PX = 9525;
+const MM_EMU = 914400 / 25.4;
 
-/* Leaves a row clear for the two scans and returns them placed in it as the
-   page sets them (.dl .sgrow): side by side, 48px apart, centred on each
-   other, in the order given. Each carries `x`, its distance in pixels from the
-   left of the text, which letterSheet turns into a column and an offset. Null
-   while the scans have not arrived, and the caller types the lines instead. */
-export function letterSignImages(G, { order = "sign-stamp" } = {}) {
-  const sign = signImage(DL_SIGN_CX);
-  if (!sign) return null;
-  const stamp = stampImage(DL_STAMP_CX);
-  const pics = (order === "stamp-sign" ? [stamp, sign] : [sign, stamp]).filter(Boolean);
-  const tall = Math.max(...pics.map((p) => p.cy));
-  G.gap(12 + 13.5);                               // 16px under the text, the row's 18px over
+/* Leaves rows clear for the two scans and returns them placed in them as the
+   page sets them (signedHtml). Each carries `x`, its distance in pixels from
+   the left of the text, which letterSheet turns into a column and an offset;
+   a scan the page lets run into the right margin is drawn back inside the
+   last column, a worksheet printing nothing beyond it. Null while the scans
+   have not arrived, and the caller types the lines instead. For a layout on
+   the date line (sdf) the scans stand on the row the caller adds next. */
+export function letterSignImages(G, { lay = "std" } = {}) {
+  const L = layOf(lay);
+  if (!signImage(1)) return null;
+  const textMm = 172;
+  const tallPt = sgTall(L) * 72 / 25.4;
+  const line = G.t12 || !G.a4 ? DL_LINE_PT : A4_LINE_PT;
+  G.gap(DL_LINE_PT);                              // a blank line under the text
   const row = G.rows.length;
-  G.gap(tall / 12700);
-  G.gap(6);                                       // and its 8px under
-  let x = 0;
-  return pics.map((p) => {
-    const at = { ...p, x, row, rowOff: Math.round((tall - p.cy) / 2) };
-    x += p.cx / EMU_PX + 48;
-    return at;
-  });
+  const tallEmu = Math.round(tallPt * 12700);
+  if (L.inline) G.gap(Math.max(1, tallPt - line));
+  else { G.gap(tallPt); G.gap(4); }
+  return Object.entries(L).filter(([k]) => k !== "inline").map(([k, [xMm, wMm]]) => {
+    const cx = Math.round(wMm * MM_EMU);
+    const p = k === "sign" ? signImage(cx) : stampImage(cx);
+    if (!p) return null;
+    const x = Math.min(xMm, textMm - wMm) * 96 / 25.4;
+    // On the date line the scans stand on its foot; over it, centred on each other.
+    const rowOff = L.inline ? tallEmu - p.cy : Math.round((tallEmu - p.cy) / 2);
+    return { ...p, x, row, rowOff: Math.max(0, rowOff) };
+  }).filter(Boolean);
 }
 
-/* The same pair on the page. Empty while the scans are still loading. */
-export const signedHtml = (order = "sign-stamp") => {
+/* The same pair on the page, placed as the layout says; for one on the date
+   line (sdf) the date line itself is given, and set at the foot of the scans.
+   Empty while the scans are still loading. */
+export const signedHtml = (lay = "std", line = "") => {
   if (!SIGN_SRC) return "";
-  const sign = imgTag(SIGN_SRC, "sgsig"), stamp = imgTag(STAMP_SRC, "sgstp");
-  return `<div class="sgrow">${order === "stamp-sign" ? stamp + sign : sign + stamp}</div>`;
+  const L = layOf(lay);
+  const tall = sgTall(L);
+  const pics = Object.entries(L).filter(([k]) => k !== "inline").map(([k, [x, w]]) => {
+    const pos = L.inline ? "bottom:0" : `top:${((tall - sgHigh(k, w)) / 2).toFixed(2)}mm`;
+    return imgTag(k === "sign" ? SIGN_SRC : STAMP_SRC, k === "sign" ? "sgsig" : "sgstp", `left:${x}mm;width:${w}mm;${pos}`);
+  }).join("");
+  return L.inline
+    /* The date line follows the box and is drawn up onto its foot (download.js
+       · .sgon), so a word processor keeps it as text under the pictures. */
+    ? `<div class="sgbox inline" style="height:${tall.toFixed(2)}mm">${pics}</div><div class="sgon">${line}</div>`
+    : `<div class="sgbox" style="height:${tall.toFixed(2)}mm">${pics}</div>${line}`;
 };
+
+/* A letter's close: "Yours faithfully," then the signature and the stamp —
+   or, while the scans have not arrived, the typed lines with room to sign. */
+export const signedLetterClose = (E, who = "Proprietor") => {
+  const sg = signedHtml("std");
+  return sg ? `<p class="yf">Yours faithfully,</p>${sg}`
+    : `<p>Yours faithfully,<br>For ${esc(E.name)},</p><p class="sign">${esc(who)}</p>`;
+};
+
+/* The same on the worksheet: the scans placed, or the typed lines. */
+export function signedLetterRows(G, E, who = "Proprietor") {
+  G.row([[6, { v: "Yours faithfully,", s: DL.body }]]);
+  const sg = letterSignImages(G, { lay: "std" });
+  if (sg) return sg;
+  G.row([[6, { v: `For ${E.name},`, s: DL.body }]]);
+  G.gap(28.5);
+  G.row([[6, { v: who, s: DL.body }]]);
+  return undefined;
+}
 
 const despatchTableHtml = (ctx, arr) => {
   const { rows, total } = despatchTable(ctx, arr);
@@ -1900,8 +1936,9 @@ export function despatch11Block(ctx, sid, arr) {
   return `<div class="dl pg"><div class="pgbody">
     ${letterheadBlock(E)}
 
-    <!-- The reference and the date are left for the client to write in. -->
-    <div class="ref">&nbsp;<br>&nbsp;</div>
+    <!-- The client's letter number and date (Numbering/11), as typed on the
+         shipment; left clear to be written in when they have not been. -->
+    <div class="ref">${esc(airLetterHead(ctx, "di")[0]) || "&nbsp;"}<br>${esc(airLetterHead(ctx, "di")[1]) || "&nbsp;"}</div>
     <p class="to">${to}</p>
     <p class="refline"><span class="k">Ref</span>&nbsp;&nbsp;&nbsp;Our Export Order ${esc(poBannerList(ctx))}</p>
     <p class="b">DESPATCH DATE: ${esc(LETTER_DAY(ctx.inv.date))}</p>
@@ -1919,8 +1956,9 @@ export function despatch11Block(ctx, sid, arr) {
 
     <p>We hope the matter is clear and awaiting your early response.&nbsp; Upon dispatch of the goods send us your Invoice.</p>
     <p>Thanking you,</p>
-    <p>Yours faithfully,<br>For ${esc(E.name)},</p>
-    <p class="sign">Proprietor</p>
+    <!-- Signed and stamped (V-7.13.0): the scanned block reads "For M/s. …
+         Proprietor- …", so it stands in for the typed lines. -->
+    ${signedLetterClose(E)}
 
     </div>
     ${letterFootBlock(E)}
@@ -1973,13 +2011,26 @@ const PX_PT = 0.75;
 const LOGO_PX = 86;
 const LOGO_ASPECT = 172 / 165;
 
-export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4 } = {}) {
+export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4, t12 = false } = {}) {
   G.a4 = a4;
+  // A declaration typed at 12pt (15, 16) rather than 11 (14, 16A).
+  G.t12 = t12;
   // The contact strip pinned to the foot of the page.
   G.pin = pin;
   // A letter laid line by line, as the page lays it (layLetter).
   G.flow = flow;
   const w = G.width || 6;
+  /* Their scanned letterhead across the text (V-7.13.0), as the page has it
+     (letterheadBlock); letterSheet anchors it. The typeset head stands in
+     while the scan has not arrived. */
+  const textPx = a4 ? A4_TEXT_PX : DL_TEXT_PX;
+  const head = head27Image(Math.round(textPx * EMU_PX));
+  if (head) {
+    G.headImg = { ...head, row: G.rows.length, rowOff: 0, x: 0, cropR: 0.32 };
+    G.row([[w, { v: "", s: DL.rule }]], (textPx / HEAD27_ASPECT + 5) * PX_PT);
+    G.gap(9);
+    return;
+  }
   G.row([[w - 2, { v: E.name, s: DL.brand }], [2, { v: "", s: DL.brand }]], 36);
   G.row([[w - 2, { v: E.sub || "Merchant Exporters", s: DL.sub }], [2, { v: "", s: DL.sub }]], 19);
   /* The rule is drawn 6px under the mark's line — the mark stands on the
@@ -1993,7 +2044,8 @@ export function letterheadRows(G, E, { a4 = false, flow = a4, pin = a4 } = {}) {
    lines 6px apart at the page's line height for 9pt type. */
 export function letterFootRows(G, E) {
   // The page's line for 9pt type; a sheet set closer (27) says its own.
-  const line = 9 * (G.footLh || (G.a4 ? 1.6 : 1.45));
+  // Their strip runs 13.4pt a line (11pt type on Calibri's own line).
+  const line = 11 * (G.footLh || 1.22);
   const w = G.width || 6, half = Math.ceil(w / 2);
   // Where the foot starts, so an A4 letter can push it down to the page's end.
   G.footAt = G.rows.length;
@@ -2001,11 +2053,12 @@ export function letterFootRows(G, E) {
   // other letters the last paragraph's 10px.
   G.gap(G.a4 ? 28 : 3);
   G.row([[w, { v: "", s: DL.rule }]], 4.5);
-  G.row([[half, { v: E.iec, s: DL.foot }], [w - half, { v: `+91-${E.tel}`, s: DL.footR }]], 9 + line);
-  G.row([[half, { v: E.gstin, s: DL.footB }], [w - half, { v: E.email, s: DL.footRB }]], 4.5 + line);
-  /* The address is longer than the half-row it sits in on paper, so it takes
-     the width of the sheet; at 9pt it is well inside it on one line. */
-  G.row([[w, { v: E.addr, s: DL.footR }]], 4.5 + line);
+  // Line for line as the page sets it (letterFootBlock).
+  G.row([[half, { v: "", s: DL.foot }], [w - half, { v: `+91-${E.tel}`, s: DL.footR }]], 6 + line);
+  G.row([[half, { v: E.iec, s: DL.foot }], [w - half, { v: "", s: DL.footR }]], line);
+  G.row([[half, { v: "", s: DL.foot }], [w - half, { v: E.email, s: DL.footRB }]], line);
+  G.row([[half, { v: E.gstin, s: DL.footB }], [w - half, { v: "", s: DL.footR }]], line);
+  G.row([[w, { v: E.footAddr || E.addr, s: DL.footR }]], line);
 }
 
 /* The declarations (14, 15, 16, 16A) are whole A4 pages on screen
@@ -2019,28 +2072,37 @@ export function letterFootRows(G, E) {
    calibri.js) and each line takes a row at the page's spacing — set to both
    margins, as the page sets them, all but the last. */
 const A4_FONT = { base: "a4", letb: "a4b", letu: "a4u", letbu: "a4bu" };
-const A4_LINE_PT = 19.2;     // 12pt at line-height 1.6
-const A4_GAP_PT = 12;        // the 16px between paragraphs
+/* Their copies are typed 11pt, 14.5pt a line, a blank line between
+   paragraphs (Numbering/14) — or 12pt on Calibri's own 14.65pt line (15, 16). */
+const A4_LINE_PT = 14.5;
+const A4_GAP_PT = 14.5;
 /* How each kind of letter sets its type: the A4 declarations as above, the
    rest (11) at the library's 10.5pt on a 1.45 line, 10px between paragraphs. */
-const A4_SET = { pt: 12, line: A4_LINE_PT, gap: A4_GAP_PT, fonts: A4_FONT, bold: "a4b" };
-const DL_SET = { pt: 10.5, line: 10.5 * 1.45, gap: 7.5, fonts: {}, bold: "letb" };
+const A4_SET = { pt: 11, line: A4_LINE_PT, gap: A4_GAP_PT, fonts: A4_FONT, bold: "a4b" };
+/* The despatch instruction (11) is typed at 12pt on Calibri's own line, a
+   blank line's worth between paragraphs, as Numbering/11 is (V-7.13.0). */
+const DL_FONT = { base: "d12", letb: "d12b", letu: "d12u", letbu: "d12bu" };
+const DL_LINE_PT = 14.65;
+const DL_SET = { pt: 12, line: DL_LINE_PT, gap: DL_LINE_PT, fonts: DL_FONT, bold: "d12b" };
+const A4_SET12 = { ...DL_SET };
+const setOf = (G) => (G.a4 ? (G.t12 ? A4_SET12 : A4_SET) : DL_SET);
 const MAX_ROW_PT = 409;
 const MM_IN = 1 / 25.4;
-const A4_MARGINS = { left: 16 * MM_IN, right: 16 * MM_IN, top: 14 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
+// Typed 19mm in from either side, as their letters are (V-7.13.0).
+const A4_MARGINS = { left: 19 * MM_IN, right: 19 * MM_IN, top: 8 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
 // The page's height inside those margins, a few points short so the foot can
 // never be pushed over onto a second sheet.
-const A4_BODY_PT = (297 - 14 - 10) * 72 * MM_IN - 2;
+const A4_BODY_PT = (297 - 8 - 10) * 72 * MM_IN - 2;
 /* The column widths, in Excel's units of 7px: the instructions' number column
    at the page's 50px, the text over the rest of the 178mm. */
-const A4_TEXT_PX = 178 * 96 * MM_IN;
+const A4_TEXT_PX = 172 * 96 * MM_IN;
 const A4_W = [50 / 7, ...Array(5).fill((A4_TEXT_PX - 50) / 5 / 7)];
 // The other letters print inside .jg-doc's 10mm all round.
-const DL_TEXT_PX = 190 * 96 * MM_IN;
+const DL_TEXT_PX = A4_TEXT_PX;
 const DL_W = [48 / 7, ...Array(5).fill((DL_TEXT_PX - 48) / 5 / 7)];
 // The page inside them, for a letter pinned to it (11), a little short.
-const DL_BODY_PT = (297 - 20) * 72 * MM_IN - 4;
-const DL_MARGINS = { left: 10 * MM_IN, right: 10 * MM_IN, top: 10 * MM_IN, bottom: 10 * MM_IN, header: 0, footer: 0 };
+const DL_BODY_PT = (297 - 18) * 72 * MM_IN - 4;
+const DL_MARGINS = A4_MARGINS;
 
 // The masthead keeps its own faces and rows.
 const DL_HEAD = new Set(["brandL", "brandsL"]);
@@ -2167,12 +2229,15 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
   const W = widths
     ? widths.map((w) => (w * textPx) / widths.reduce((a, b) => a + b, 0) / 7)
     : a4 ? A4_W : DL_W;
-  const laid = G.flow ? layLetter(G, W, a4 ? A4_SET : DL_SET)
+  const T = setOf(G);
+  const laid = G.flow ? layLetter(G, W, T)
     : { rows: G.rows, heights: G.heights, merges: G.merges, footAt: G.footAt, rowOf: (i) => i };
-  const pics = (images || []).map((im) => placeX({ ...im, row: laid.rowOf(im.row) }, W));
+  const pics = [...(G.headImg ? [G.headImg] : []), ...(images || [])]
+    .map((im) => placeX({ ...im, row: laid.rowOf(im.row) }, W));
 
-  // The mark against the right margin, level with the top of the name.
-  const mark = withMark ? logoImage() : null;
+  // The mark against the right margin, level with the top of the name — part
+  // of the scanned letterhead when that heads the letter.
+  const mark = withMark && !G.headImg ? logoImage() : null;
   let off = LOGO_PX, col = W.length - 1;
   while (col > 0 && off > W[col] * 7) { off -= W[col] * 7; col -= 1; }
   const logo = mark ? {
@@ -2186,18 +2251,19 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
     merges: laid.merges,
     heights: laid.heights,
     widths: W,
-    defaultRowHeight: a4 ? A4_LINE_PT : 14.25,
-    colStyle: { font: a4 ? "a4" : "base", border: false, valign: "top" },
+    defaultRowHeight: a4 || G.flow ? T.line : 14.25,
+    colStyle: { font: a4 || G.flow ? T.fonts.base : "base", border: false, valign: "top" },
     image: logo,
     images: pics,
     page: {
       // A letter is one page across, and an A4 declaration one page in all:
       // should Excel's type run a shade larger than reckoned, the page shrinks
       // to fit rather than spilling the foot over.
-      paper: 9, orientation: "portrait", fit: true, fitW: 1, fitH: a4 ? 1 : 0,
+      // A letter pinned to its page (11, 11A) is kept to it as well.
+      paper: 9, orientation: "portrait", fit: true, fitW: 1, fitH: a4 || G.pin ? 1 : 0,
       margins: a4 ? A4_MARGINS : DL_MARGINS,
     },
-  }, a4 ? { widen: false, linePt: A4_LINE_PT, charScale: 10.5 / 12 }
+  }, a4 ? { widen: false, linePt: T.line, charScale: 10.5 / T.pt }
     : { widen: false, linePt: linePt || DL_SET.line, charScale: charScale || 1 });
   // The scans sit in the rows under the sign-off; the space is found below them.
   const below = Math.max(0, ...pics.map((im) => im.row + 2));
@@ -2208,7 +2274,7 @@ export function letterSheet(name, G, widths, images, { mark: withMark = true, li
 }
 
 /* The addressee block both forms of the letter open with. */
-function despatchTo(sp) {
+export function despatchTo(sp) {
   const [addr1, addr2] = ewAddr(sp.addr);
   const place = String(sp.place || "");
   const named = place && addr2.toLowerCase().includes(place.toLowerCase());
@@ -2278,8 +2344,7 @@ export function despatch11AirBlock(ctx, sid) {
     </table>
     <p>${esc(AIR_DESPATCH_CLOSE)}</p>
     <p>Thanking you,</p>
-    <p>Yours faithfully,<br>For ${esc(E.name)},</p>
-    <p class="sign">${esc(SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "))}</p>
+    ${signedLetterClose(E, SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "))}
     </div>
     ${letterFootBlock(E)}
   </div>`;
@@ -2317,12 +2382,9 @@ export function despatch11AirSheet(ctx, sid) {
   gap();
   line("Thanking you,");
   gap();
-  line("Yours faithfully,");
-  line(`For ${E.name},`);
-  gap(28.5);
-  line(SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "));
+  const sg = signedLetterRows(G, E, SIGNATORY.replace(/^Mr\s+/, "").replace(/\s+M\s+/, " "));
   letterFootRows(G, E);
-  return letterSheet("Despatch", G);
+  return letterSheet("Despatch", G, undefined, sg);
 }
 
 export function despatch11Sheet(ctx, sid, arr) {
@@ -2344,9 +2406,8 @@ export function despatch11Sheet(ctx, sid, arr) {
   // Spaced as the page spaces it (download.js · .dl), as the air letter is.
   const blank = () => row([[6, { v: "", s: DL.body }]], DL_SET.line);
 
-  // The reference and the date are left for the client to write in.
-  blank();
-  blank();
+  // The client's letter number and date, or room to write them in.
+  airLetterHead(ctx, "di").forEach((l) => (l ? line(l) : blank()));
   gap(10.5);
   to.forEach((l) => line(l));
   gap(10.5);
@@ -2380,13 +2441,10 @@ export function despatch11Sheet(ctx, sid, arr) {
   gap();
   line("Thanking you,");
   gap();
-  line("Yours faithfully,");
-  line(`For ${E.name},`);
-  gap(28.5);
-  line("Proprietor");
+  const sg = signedLetterRows(G, E);
 
   letterFootRows(G, E);
-  return letterSheet("Despatch", G);
+  return letterSheet("Despatch", G, undefined, sg);
 }
 
 /* One despatch instruction per supplier — for the split download. */
@@ -2431,22 +2489,24 @@ export const ACC = '_ * #,##0.00_ ;_ * \\-#,##0.00_ ;_ * "-"??_ ;_ @_ ';
    balance off it, so it stays a cell the client can overwrite for a 40ft. */
 export const CONTAINER_CBM = 29;
 
+/* No grey ground on any paper (V-7.13.0): the bands are bold on white, and the
+   "g" a 26 or 28 spec still carries marks where their sheets had one. */
 export const BV = {                                     // 12 · their sheet's styles
-  hd: { font: "calb", fill: "grey", border: "box", valign: "center" },
-  hdC: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", wrap: true },
-  hdPct: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", fmt: "0%" },
-  hdRate: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", fmt: "0.00" },
-  lbl: { font: "calb", fill: "grey", border: "box" },
-  hsn: { font: "calb", fill: "grey", border: "box", fmt: "0.0000" },
-  band: { font: "calb", fill: "grey", border: "box" },
+  hd: { font: "calb", border: "box", valign: "center" },
+  hdC: { font: "calb", border: "box", align: "center", valign: "center", wrap: true },
+  hdPct: { font: "calb", border: "box", align: "center", valign: "center", fmt: "0%" },
+  hdRate: { font: "calb", border: "box", align: "center", valign: "center", fmt: "0.00" },
+  lbl: { font: "calb", border: "box" },
+  hsn: { font: "calb", border: "box", fmt: "0.0000" },
+  band: { font: "calb", border: "box" },
   int: { font: "cal", border: "box", fmt: "0" },
   vol: { font: "cal", border: "box", fmt: "0.00" },
   wt: { font: "cal", border: "box", fmt: "0.000" },
   acc: { font: "cal", border: "box", fmt: ACC },
-  tInt: { font: "calb", fill: "grey", border: "box", fmt: "0" },
-  tVol: { font: "calb", fill: "grey", border: "box", fmt: "0.00" },
-  tWt: { font: "calb", fill: "grey", border: "box", fmt: "0.000" },
-  tAcc: { font: "calb", fill: "grey", border: "box", fmt: ACC },
+  tInt: { font: "calb", border: "box", fmt: "0" },
+  tVol: { font: "calb", border: "box", fmt: "0.00" },
+  tWt: { font: "calb", border: "box", fmt: "0.000" },
+  tAcc: { font: "calb", border: "box", fmt: ACC },
 };
 
 /* Doc 13 · Export value declaration — against 13-Export Value Declaration.pdf.
@@ -2484,7 +2544,8 @@ export function evd13Rows(ctx) {
   const R = (...cells) => ({ cells });
   const GAP = { gap: true };
   const tick = (on) => [1, on ? "X" : "", "x"];
-  const signedEvd = !!(airOf(ctx) && SIGN_SRC);
+  // Stamped and signed on every copy, sea as well as air (V-7.13.0).
+  const signedEvd = !!SIGN_SRC;
 
   return [
     R([24, "ANNEXURE-A", "t"]),
@@ -2694,6 +2755,8 @@ export const LEN_FAMILIES = [];
    proforma (17), customs invoice (18) and packing list (19), as the client
    asked (V-7.10.1). The moulded fittings, nylon and boxes never have one. */
 export const PIPE_LEN_FAMILIES = ["mxm", "mxf"];
+/* … and the commercial invoice (31) and the buyer's packing list (32), Oswin's
+   size and length side by side (V-7.13.0). */
 
 /* Goods that travel in bundles rather than cartons. Their packing list says
    so beside the length — "1800 (BUNDLES)" — or, for the cartons, which have no
@@ -2728,8 +2791,17 @@ export const FOOT_PT = 11;
 export const forLine = (b) => `FOR ${b.name || ""}${b.brand ? ` T/A ${b.brand}` : ""}`.toUpperCase();
 
 /* The month the goods are due — their form names it, in capitals. */
-export const deliveryMonth = (ctx) => (ctx.inv.date
-  ? new Date(ctx.inv.date).toLocaleDateString("en-GB", { month: "long", year: "numeric" }).toUpperCase() : "");
+/* The month the proforma promises delivery in (V-7.13.0), from the proforma's
+   own date (else the invoice's): dated up to the 20th it is that month, after
+   the 20th the next — 20.12.2026 is DECEMBER 2026, 21.12.2026 JANUARY 2027. */
+export function deliveryMonthOf(date) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(date || ""));
+  if (!m) return "";
+  let y = Number(m[1]), mo = Number(m[2]) - 1;
+  if (Number(m[3]) > 20) { mo += 1; if (mo > 11) { mo = 0; y += 1; } }
+  return `${MONTHS[mo]} ${y}`;
+}
+export const deliveryMonth = (ctx) => deliveryMonthOf(proformaDateOf(ctx));
 
 /* What one line is priced at: per piece as quoted, or per hundred. */
 export const proformaRate = (r) => (fobModeOf(r.it) === "piece" ? r.fobPc : r.fobPc * 100);
@@ -3150,13 +3222,16 @@ export const PL_P2_TOP = 26;                  // page 2's first goods line — 2
    printed at — theirs is set to fit the paper, and a deeper page is set
    smaller. Column F is a shade wider in the item-wise book. */
 export const PL_FORMS = {
-  19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true },
-  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", breakup: false },
+  /* Only the packing lists customs sees before loading say "(BUNDLES)" (V-7.13.0). */
+  19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true, bundles: true },
+  // The item-wise list prints the pipes' LEN (MM) as the list book does (V-7.13.0).
+  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", otherRef: true, breakup: false, pipeLen: true, bundles: true },
   /* 32 · the buyer's copy of the list. The same frame as 19, headed with the
      buyer's own run of orders as 20 is, the goods under the trade names the
      buyer's papers use, no break-up of the weights at the foot — and signed and
      stamped, because this copy goes out rather than to customs. */
-  32: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "list", breakup: false, buyer: true, signed: true },
+  // Oswin's pipes with their size and length, as on the commercial invoice (V-7.13.0).
+  32: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "list", breakup: false, buyer: true, signed: true, pipeLen: true },
 };
 
 /* A consignment longer than the two pages hold runs page 2 on and pushes its
@@ -3178,7 +3253,16 @@ export const PL_ONE_BODY = 42;
 export function plOrderBox(ctx, form, orderRef, s) {
   const box = (lines) => lines.map((line, i) => [i === 0 ? "Buyers Order No: " : "", line,
     i === 0 ? ["lt", "lrt"] : i === lines.length - 1 ? ["lb", "lrb"] : ["l", "lr"]]);
-  if (form.orders === "list") return box(wrapEven(poHeaderList(ctx), 34, 4));
+  /* The item-wise book (20) keeps the whole box for its orders until another
+     reference is typed for the shipment (Shipment details → Other
+     reference(s)), and then gives it the lower two lines, as the list book
+     (19) does (V-7.13.0). */
+  if (form.orders === "list" && !(form.otherRef && s.otherRef)) return box(wrapEven(poHeaderList(ctx), 34, 4));
+  if (form.orders === "list") {
+    const [o1, o2] = wrapEven(poHeaderList(ctx), 34, 2);
+    return [["Buyers Order No: ", o1, ["lt", "lrt"]], ["", o2, ["lb", "lrb"]],
+      ["Other Reference(s):", s.otherRef, ["lt", "lrt"]], ["", "", ["lb", "lrb"]]];
+  }
   const { orders, label2, other } = orderBox(orderRef, s.otherRef, 34, !!airOf(ctx));
   if (!label2) return box(orders);
   return [["Buyers Order No: ", orders[0], ["lt", "lrt"]], ["", orders[1], ["lb", "lrb"]],
@@ -3352,7 +3436,8 @@ export const boxDims = (it) => {
 export const PL20_TABS = [
   {
     name: "Risers", keys: ["mxm", "mxf"], scale: 74, fitH: 0, labelCols: 2,
-    band: (r) => String(r.it.group || "").trim(),
+    // Banded by the block (Groups & order — BST, M/F), no longer by size (V-7.13.0).
+    band: (r) => r.block?.label || "",
     cols: [
       { h: "CODE", sub: "", w: 15.6640625, get: (r) => r.it.code, s: dtCodeL },
       { h: "GD CODE", sub: "", w: 14.6640625, get: (r) => r.it.gd, s: dtCodeL },
@@ -3441,6 +3526,8 @@ export function detailGroups(tab, rows) {
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(r);
   });
+  // A tab that is all one band needs no heading.
+  if (by.size < 2) return [{ label: "", rows }];
   return [...by.entries()].map(([label, list]) => ({ label, rows: list }));
 }
 
@@ -3753,6 +3840,8 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
   const blank = (n) => Array.from({ length: n }, () => [1, "", "n"]);
   // The box an answer is ticked in, and the X that ticks it.
   const tick = (on) => [1, on ? "X" : "", "box"];
+  // The client's scans, once they have loaded (logo.js · primeLogo).
+  const signed = !!signImage(1);
 
   return [
     /* Rows 1-8 carry the letterhead. Both blocks on it float over those rows
@@ -3819,7 +3908,12 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
     R([10, "The container(s) covered by this document has / have been cleaned and is / are free from material of animal ", "n"]),
     R([10, "and / or plant origin and soil", "n"]),
     BLANK,
-    R([10, `FOR ${E.name}`.toUpperCase(), buyer ? "n" : "b"]),
+    /* Signed and stamped (V-7.13.0): the scans stand from this line down over
+       the room their form leaves for them (PKD_SIGN). The signature carries
+       "For M/s. Jaikvin Global" and "Proprietor" itself, so those two lines are
+       left clear under it, as the signed packing list (32) leaves them; the
+       date is still typed. Until the scans have loaded the lines are typed. */
+    { cells: [[10, signed ? "" : `FOR ${E.name}`.toUpperCase(), buyer ? "n" : "b"]], sg: 1 },
     // The room their form leaves for the stamp and the signature.
     BLANK,
     BLANK,
@@ -3829,13 +3923,22 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
        and there "PROPRIETOR" is wider than the column it is typed in and runs
        on across the ones beside it — merging them would clip the word. */
     ...(buyer
-      ? [R([10, "PROPRIETOR", "n"]),
+      ? [R([10, signed ? "" : "PROPRIETOR", "n"]),
         R(...blank(5), [1, "Date:", "n"], [4, ctx.inv.date ? ddmm(ctx.inv.date) : "", "n"])]
       : [BLANK,
-        R([1, "PROPRIETOR", "b"], ...blank(4), [1, "Date:", "n"],
+        R([1, signed ? "" : "PROPRIETOR", "b"], ...blank(4), [1, "Date:", "n"],
           [4, ctx.inv.date ? ddmm(ctx.inv.date) : "", "n"])]),
   ];
 }
+
+/* The signature and the stamp on the packaging declaration (21, 33), from the
+   top left of the "FOR …" line, in EMU: the signature in from the left margin
+   under where "FOR JAIKVIN GLOBAL" is typed, the stamp beside it. The sizes are
+   the packing list's (32), and both end above the date line. */
+export const PKD_SIGN = {
+  sign: { cx: 2230000, x: 66600, y: 20000 },
+  stamp: { cx: 692000, x: 2900000, y: 30000 },
+};
 
 /* ============================================================================
    22 · Letter to the CHA — the instruction the customs house agent prepares the
@@ -4187,9 +4290,16 @@ const SUP_ALIGN = { c: "center", r: "right", l: "left" };
 export function supStyle(spec) {
   const [edges, ...flags] = String(spec).split(" ");
   const align = flags.map((f) => SUP_ALIGN[f]).find(Boolean);
+  /* `h`: a goods line, ruled solid down its columns and in hairline between
+     the lines, as their sheet rules it — an edge named outright stays solid. */
+  const e = edges === "-" ? "" : edges;
+  const hair = flags.includes("h") && {
+    l: e.includes("l") ? "thin" : "", r: e.includes("r") ? "thin" : "",
+    t: e.includes("t") ? "thin" : "hair", b: e.includes("b") ? "thin" : "hair",
+  };
   return {
     font: flags.includes("b") ? "calb" : "cal",
-    border: edges === "-" ? false : edges,
+    border: hair || (edges === "-" ? false : edges),
     valign: "bottom",
     ...(flags.includes("s") ? { shrink: true } : {}),
     ...(align ? { align } : {}),
@@ -4209,18 +4319,24 @@ function supBand(ctx, band, R) {
       [1, "PCS", "lrtb b c"], [1, "NAME", "lrtb b c"],
       [1, "DISTRICT", "lrtb b c"], [1, "GSTIN", "lrtb b c"], [1, "NO", "lrtb b c"],
       [1, "", "lrtb b c"]),
-    ...band.rows.map((r) => R(
-      [2, r.it.code || "", "lrtb"],
-      // Their sheet writes the count plainly, without a separator.
-      [1, String(r.pieces), "lrtb c"],
-      [1, r.sup.name ? `M/s. ${r.sup.name}` : "", "lrtb"],
-      [1, (r.sup.place || "").toUpperCase(), "lrtb"],
-      [1, r.sup.gstin || "", "lrtb"],
-      /* The supplier's own tax invoice against this shipment, and its date —
-         as Shipment details → step 1 records them for each supplier
-         (V-7.12.0). Blank until they are. */
-      [1, supInvoiceOf(ctx, r.supId).no, "lrtb"], [1, supInvoiceOf(ctx, r.supId).date, "lrtb"],
-    )),
+    /* The goods lines solid down the columns and hairline between them, the
+       last closing the band solid; the supplier in capitals and the date as
+       "04-MAY-26", as their sheet types them (Numbering/23, V-7.13.0). */
+    ...band.rows.map((r, i, all) => {
+      const ed = i === all.length - 1 ? "lrb" : "lr";
+      return R(
+        [2, r.it.code || "", `${ed} h l`],
+        // Their sheet writes the count plainly, without a separator.
+        [1, String(r.pieces), `${ed} h c`],
+        [1, r.sup.name ? `M/s. ${String(r.sup.name).toUpperCase()}` : "", `${ed} h l`],
+        [1, (r.sup.place || "").toUpperCase(), `${ed} h l`],
+        [1, r.sup.gstin || "", `${ed} h l`],
+        /* The supplier's own tax invoice against this shipment, and its date —
+           as Shipment details → step 1 records them for each supplier
+           (V-7.12.0). Blank until they are. */
+        [1, supInvoiceOf(ctx, r.supId).no, `${ed} h l`], [1, dMonY(supInvoiceOf(ctx, r.supId).date), `${ed} h l`],
+      );
+    }),
     { cells: [[8, "", "-"]] },
   ];
 }
@@ -4231,6 +4347,13 @@ function supBand(ctx, band, R) {
    saved with them, a supplier on this invoice reads this invoice's own number
    and date — what step 1 starts them at (V-7.12.1); one cleared there stays
    blank. */
+// "04.05.2026" → "04-MAY-26".
+const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const dMonY = (d) => {
+  const m = /^(\d{2})\.(\d{2})\.(\d{2})(\d{2})$/.exec(String(d || ""));
+  return m ? `${m[1]}-${MON3[Number(m[2]) - 1]}-${m[4]}` : String(d || "");
+};
+
 export function supInvoiceOf(ctx, sid) {
   const inv = ctx.inv || {};
   const v = (inv.vehicles || {})[sid] || {};
@@ -4257,14 +4380,14 @@ export function sup23Rows(ctx) {
     ...Array.from({ length: SUP_HEAD }, () => ({ cells: [[8, "", "-"]], h: 15, lh: 1 })),
     R([7, "SUPPLIERS DETAILS", "- c"]),
     BLANK,
-    /* The strip over the list. Nothing here is ruled, so a long invoice number
-       or port runs on over the white beside it rather than being cut off at a
-       column edge that is not drawn — which is what their sheet does with it,
-       and what the print engine would otherwise not do, measuring the same
-       words a per cent or two wider than the spreadsheet does. */
-    R([1, "Inv No & Dt", "- v"], [1, `${ctx.inv.invoiceNo || ""} DT ${ddmm(ctx.inv.date)}`, "- b v"],
-      [1, "NO OF PKGS", "- v"], [1, supPkgs(ctx), "- b c v"],
-      [1, "Shipment to", "- v"], [2, (s.pod || ctx.buyer.shipTo || "").toUpperCase(), "- b v"],
+    /* The strip over the list: each answer typed plain on a line of its own,
+       as their sheet rules it (row 10: B, D and F:G underlined) — not in bold
+       (V-7.13.0). No column edge is drawn, so a long invoice number or port
+       runs on over the white beside it rather than being cut off — which is
+       what their sheet does with it. */
+    R([1, "Inv No & Dt", "- v"], [1, `${ctx.inv.invoiceNo || ""} DT ${ddmm(ctx.inv.date)}`, "b v"],
+      [1, "NO OF PKGS", "- v"], [1, supPkgs(ctx), "b c v"],
+      [1, "Shipment to", "- v"], [2, (s.pod || ctx.buyer.shipTo || "").toUpperCase(), "b v"],
       [1, "", "-"]),
     BLANK,
     ...bands.flatMap((band) => supBand(ctx, band, R)),
@@ -4385,12 +4508,12 @@ export function bla24Rows(ctx) {
    line can raise the bill of lading (Docs/Jaikvin Process/Numbering/
    26-Shipping Instructions.xls).
 
-   Their sheet is the line's own booking form: four columns, a grey ground with
-   the boxes that carry a figure left white, and the cargo described in one tall
+   Their sheet is the line's own booking form: four columns, printed on white
+   (their copy's grey ground is left off, V-7.13.0), and the cargo described in one tall
    block down the middle. It is ruled cell by cell, so it is described here the
    way the letter to the CHA is — a run at a time, each naming the edges it
    rules, then "b" bold, "c" centred, "w" wrapped down the box it is typed in
-   and "g" for the grey the form is printed on.
+   and "g" where their sheet had its grey ground — no longer drawn.
 
    Their working copy highlights the cells the operator fills. The container and
    its seal are filled from the shipment here, and the description is written
@@ -4408,7 +4531,6 @@ export function siStyle(spec) {
     // workbook's normal style is set in.
     font: flags.includes("b") ? "cal10b" : "cal10",
     border: edges === "-" ? false : edges,
-    ...(flags.includes("g") ? { fill: "grey" } : {}),
     ...(flags.includes("w") ? { wrap: true, valign: "top" } : { valign: "bottom" }),
     ...(align ? { align } : {}),
   };
@@ -4806,9 +4928,17 @@ export function ewxGoods(ctx, rows) {
   return [...by.values()].map((g) => ({ ...g, rate: Math.round(g.rate * 10000) / 100 }));
 }
 
-export function ewx29Rows(ctx) {
+/* One bill per factory the goods leave from (V-7.13.0), as the inward bills
+   (10) are raised one per supplier: each carries that factory's goods, at the
+   value they are sold at, from its own gate to the port. */
+export function ewx29Groups(ctx) {
+  const by = new Map();
+  L(ctx).forEach((r) => { if (!by.has(r.supId)) by.set(r.supId, []); by.get(r.supId).push(r); });
+  return [...by.entries()].map(([sid, rows]) => ({ sid, sp: supFor(ctx, sid), rows }));
+}
+
+export function ewx29Rows(ctx, rows = L(ctx)) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
-  const rows = L(ctx);
   const R = (...cells) => ({ cells });
   const goods = ewxGoods(ctx, rows);
   const taxable = goods.reduce((a, g) => a + g.taxable, 0);
@@ -4882,8 +5012,8 @@ export function ewx29Rows(ctx) {
    Their workbook is one sheet per factory: what that factory made, what it was
    bought for, what it cost to process and what it is being exported at. So this
    is one sheet per supplier on the invoice, in the order the packing list runs
-   them, on the same grey ground and the same printed letterhead the suppliers'
-   details (23) carries.
+   them, on white (their grey ground left off, V-7.13.0) under the same printed
+   letterhead the suppliers' details (23) carries.
 
    The four figures under the FOB price are the costing the app already keeps
    (35): what was paid the factory, the cartons the goods travel in, and the
@@ -4917,7 +5047,6 @@ export function csStyle(spec) {
   return {
     font: flags.includes("b") ? "calb" : "cal",
     border: edges === "-" ? false : edges,
-    ...(flags.includes("g") ? { fill: "grey" } : {}),
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
     ...(flags.includes("w") ? { wrap: true } : {}),
@@ -5098,7 +5227,8 @@ export function ltbStyle(spec) {
   const [edges, ...flags] = String(spec).split(" ");
   const align = flags.map((f) => LTB_ALIGN[f]).find(Boolean);
   return {
-    font: flags.includes("b") ? "refb" : "ref",
+    // Typed in Calibri 11, as their letter is (Numbering/30, V-7.13.0).
+    font: flags.includes("b") ? "calb" : "cal",
     border: edges === "-" ? false : edges,
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
@@ -5134,12 +5264,14 @@ export function ltb30Rows(ctx) {
   const GAP = { cells: [[17, "", "-"]] };
   const bAddr = addrLines({ addr: b.addr });
   const due = ltbDue(ctx);
-  const goods = packingGoods(packingBands(ctx));
   const air = airOf(ctx);
   const total = sum(rows, "fobTotal");
   // Sold CFR by air, the invoice line splits into the FOB and the freight.
   const split = air && !air.fob && air.freight ? air.freight : 0;
   const money = (n) => usd(n).replace(/^\$\s*/, "");
+  const terms = air ? air.terms : String(s.terms || "").trim().toUpperCase() || "FOB MUMBAI";
+  const orders = poHeaderList(ctx);
+  const poLines = Object.keys(citedOrders(ctx)).length > 1 ? wrapTo(orders, 92, 2) : [orders];
 
   return [
     ...Array.from({ length: LTB_HEAD }, () => ({ cells: [[17, "", "-"]], lh: 1 })),
@@ -5162,7 +5294,9 @@ export function ltb30Rows(ctx) {
       ? R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
         [3, airPackKind(rows), "-"], [9, titleCase(buyerGoods(packingBands(ctx, true))), "b"])
       : R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
-        [3, "Packages", "-"], [9, [packageSplit(rows), goods].filter(Boolean).join(" "), "b"]),
+        /* The line after the packages is ruled and left for the goods to be
+           written in (V-7.13.0). */
+        [3, "Packages", "-"], [9, "", "b"]),
     /* The line the container sails with is not kept here either, so that box is
        ruled and left the way their own copy rules it. */
     air
@@ -5171,16 +5305,20 @@ export function ltb30Rows(ctx) {
       : R([1, "", "-"], [2, "per", "-"], [7, s.vessel || "", "b"], [1, "Ship of", "t"],
         [1, "", "tb"], [2, "Ship Sailed on ", "t"],
         [2, s.blDate ? ddmm(s.blDate) : "", "tb l"], [1, "", "-"]),
-    // The air letter does not list the orders (Docs/JG_Air_Docs).
-    ...(air ? [] : [R([4, "Your PO Nos", "-"], [13, poHeaderList(ctx), "b"])]),
+    /* The air letter does not list the orders (Docs/JG_Air_Docs). By sea, more
+       than one order runs on to a second ruled line, as their letter has it
+       (Numbering/30, V-7.13.0). */
+    ...(air ? [] : poLines.map((line, i) => R([4, i ? "" : "Your PO Nos", "-"], [13, line, "b"]))),
     GAP,
     R([17, "With reference to the above, hope you must have received our E-mail of this date, giving full shipment details.", "- l"]),
     GAP,
     R([17, "Enclosed please find herewith the following Scanned Documents duly signed:", "- l"]),
     GAP,
     R([1, "1", "-"], [7, `Our Invoice No : ${ctx.inv.invoiceNo || ""}`, "-"],
-      [1, "Dt", "-"], [2, ddmm(ctx.inv.date), "b l"], [2, "for US$", "-"],
-      [4, money(total - split), "b l"]),
+      /* The amount ruled under itself alone, and the terms of delivery after it,
+         typed plain — "for US$ 562.50 FOB MUMBAI" (V-7.13.0). */
+      [1, "Dt", "-"], [2, ddmm(ctx.inv.date), "b l"], [1, "for US$", "-"],
+      [1, money(total - split), "b l"], [4, split ? "" : terms, "-"]),
     ...(split ? [R([1, "", "-"], [16, `FOB MUMBAI + US$ ${money(split)} FREIGHT CHARGES = US$ ${money(total)} TOTAL ${air.terms} VALUE.`, "b"])] : []),
     air
       ? R([1, "2", "-"], [2, "AWB No. ", "-"], [5, air.awbNo, "b l"], [1, "Dt", "-"],
@@ -5306,10 +5444,14 @@ export function ebrStyle(spec) {
      stretched word spacing. */
   const align = flags.map((f) => EBR_ALIGN[f]).find(Boolean)
     || (flags.includes("j") ? "justify" : "");
+  /* `m` rules the edges named in the medium weight their invoice table is
+     framed in; `u` underlines, as their subject line is (Numbering/40). */
+  const medium = flags.includes("m") && edges !== "-"
+    && Object.fromEntries([...edges].map((e) => [e, "medium"]));
   return {
     font: flags.includes("j") ? (flags.includes("b") ? "calb" : "cal")
-      : flags.includes("b") ? "refb" : "ref",
-    border: edges === "-" ? false : edges,
+      : flags.includes("b") ? (flags.includes("u") ? "refbu" : "refb") : flags.includes("u") ? "refun" : "ref",
+    border: medium || (edges === "-" ? false : edges),
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
     ...(flags.includes("w") ? { wrap: true } : {}),
@@ -5367,7 +5509,7 @@ export function ebr40Rows(ctx) {
     R([10, `${s.bank || "HDFC Bank Ltd,"}`, "-"]),
     R([10, s.bankAddr || "Mumbai", "-"]),
     GAP,
-    R([1, "Sub", "- b"], [9, "Submission of Export Invoices for issuance of BRC", "- b"]),
+    R([1, "Sub", "- b u"], [9, "Submission of Export Invoices for issuance of BRC", "- b u"]),
     GAP,
     R([10, "Dear Sir / Madam,", "-"]),
     GAP,
@@ -5429,8 +5571,8 @@ export function ebr40Rows(ctx) {
     /* The five columns their form rules for the invoices the delay covers, with
        the three lines it leaves to write them on. */
     H(45.75, ...["Sr. No.", "Invoice No.", "Our  invoice in CCY", "Your Ref.", "Amount Received in CCY"]
-      .map((h) => [2, h, "lrtb j w"])),
-    ...["1", "2", "3"].map((n) => H(TBL, [2, n, "lrtb j"], ...Array.from({ length: 4 }, () => [2, "", "lrtb j"]))),
+      .map((h) => [2, h, "lrtb j w m"])),
+    ...["1", "2", "3"].map((n) => H(TBL, [2, n, "lrtb j m"], ...Array.from({ length: 4 }, () => [2, "", "lrtb j m"]))),
     { cells: [[10, "", "- j"]], h: DECL },
     H(DECL, [10, "You are requested to process this transaction.", "- j"]),
     H(DECL, [10, "For, ________________", "- j"]),
@@ -5770,8 +5912,16 @@ function edgesOf(border) {
 
 export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
   const rows = sheet.rows || [];
-  const ncol = Math.max(sheet.widths?.length || 0, ...rows.map((r) => (r || []).length));
-  const nat = Array.from({ length: ncol }, (_, i) => colPx(sheet.widths?.[i]));
+  /* Only what their sheet prints: the columns of its print area, less any it
+     hides. The supplier's order carries a column H past its print area (A:G);
+     drawn, it was an empty strip down the right of the PDF that pushed the
+     form off the middle of the page (V-7.13.0). */
+  const area = /^[A-Z]+\d+:([A-Z]+)\d+$/.exec(String(sheet.printArea || ""));
+  const lastCol = area ? colNo(area[1]) : Infinity;
+  const hiddenCol = new Set(sheet.hiddenCols || []);
+  const ncol = Math.min(lastCol, Math.max(sheet.widths?.length || 0, ...rows.map((r) => (r || []).length)));
+  const shown = (c) => !hiddenCol.has(c);
+  const nat = Array.from({ length: ncol }, (_, i) => (shown(i) ? colPx(sheet.widths?.[i]) : 0));
   const k = width / nat.reduce((a, b) => a + b, 0);
   const defH = Number(sheet.defaultRowHeight) || 12.75;
   const rowPx = rows.map((_, r) => (Number(sheet.heights?.[r]) || defH) * 96 / 72 * k);
@@ -5806,10 +5956,13 @@ export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
   const body = rows.map((row, r) => {
     const tds = [];
     for (let c = 0; c < ncol; c++) {
-      if (covered.has(`${r}:${c}`)) continue;
+      if (covered.has(`${r}:${c}`) || !shown(c)) continue;
       const cell = at(r, c);
       const s = cell.s || sheet.colStyle || {};
-      const [r2, c2] = span.get(`${r}:${c}`) || [r, c];
+      const [r2, cEnd] = span.get(`${r}:${c}`) || [r, c];
+      const c2 = Math.min(cEnd, ncol - 1);
+      let across = 0;
+      for (let j = c; j <= c2; j++) if (shown(j)) across += 1;
       // A merged run takes its outer edges from the cells along them.
       const e = edgesOf(s.border);
       const right = edgesOf(at(r, c2).s?.border).r;
@@ -5826,14 +5979,14 @@ export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
         `padding:0 ${(2 * k).toFixed(2)}px`, "line-height:1.15", "background:#fff",
         s.wrap ? "white-space:pre-wrap" : "white-space:pre",
         s.shrink ? "overflow:hidden" : "overflow:visible"].join(";");
-      const sp = `${r2 > r ? ` rowspan="${r2 - r + 1}"` : ""}${c2 > c ? ` colspan="${c2 - c + 1}"` : ""}`;
+      const sp = `${r2 > r ? ` rowspan="${r2 - r + 1}"` : ""}${across > 1 ? ` colspan="${across}"` : ""}`;
       const pic = picAt && picAt.key === `${r}:${c}` ? picAt.html : "";
       tds.push(`<td${sp} style="${css}${pic ? ";position:relative" : ""}">${pic}${esc(text)}</td>`);
     }
     return `<tr style="height:${rowPx[r].toFixed(2)}px">${tds.join("")}</tr>`;
   }).join("");
 
-  const cols = nat.map((w) => `<col style="width:${(w * k).toFixed(2)}px">`).join("");
+  const cols = nat.filter((_, i) => shown(i)).map((w) => `<col style="width:${(w * k).toFixed(2)}px">`).join("");
   return `<div class="xlsheet ${cls}" style="width:${width}px"><table class="xl" style="border-collapse:collapse;table-layout:fixed;width:${width}px;margin:0;background:#fff;color:#000">
     <colgroup>${cols}</colgroup>${body}</table></div>`;
 }

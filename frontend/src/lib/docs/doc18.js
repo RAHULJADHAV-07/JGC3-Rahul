@@ -1,4 +1,4 @@
-import { AIR_MARGIN_ONE, CI_ONE_BODY, airMargin, airOf, fitsOnePage, gstinLine, marksLines, CI_HSN_ROWS, CI_P1_BODY, CI_P1_TOP, CI_P2_TOP, CI_PCT, CI_PLAIN, CI_USD, CI_USDT, L, P7, RUPEE, USD, addrLines, amountWords, bundled, ciMarks, ciP2Body, ddmm, esc, exRate, fitSheet, formGrid, formLogo, goodsWrapped, gstFor, hsnRuns, hsnText, inr, invoiceBands, invoiceLayout, num, numOrText, orderBox, packagesText, proformaRefOf, rangeRefs, sum, usd, wbFixed, wbRupee } from "./common.js";
+import { AIR_MARGIN_ONE, CI_ONE_BODY, airMargin, airOf, fitsOnePage, gstinLine, marksLines, CI_HSN_ROWS, CI_P1_BODY, CI_P1_TOP, CI_P2_TOP, CI_PCT, CI_PLAIN, CI_USD, CI_USDT, L, P7, RUPEE, USD, addrLines, amountWords, ciMarks, ciP2Body, ddmm, esc, exRate, fitSheet, formGrid, formLogo, goodsWrapped, gstFor, hsnRuns, hsnText, inr, invoiceBands, invoiceLayout, num, numOrText, orderBox, packagesText, proformaRefOf, rangeRefs, sum, usd, wbFixed, wbRupee } from "./common.js";
 import { LOGO_SRC, imgTag } from "../logo.js";
 import { colLetter } from "../xlsx.js";
 
@@ -180,13 +180,13 @@ export function customsInvoiceSheets(ctx) {
         : { v: `${packagesText(ctx, rows)} CONTAINING`, s: { ...C.txt, border: "lr", align: "left" } }],
       [2, { v: `${priced} IN US$`, s: { ...C.ctr, border: "lr" } }],
       [2, { v: `${priced} IN INR`, s: { ...C.ctr, border: "lr" } }],
-      [2, { v: "", s: { ...C.txt, border: "lr" } }]]);
+      ...blank(2, { ...C.txt, border: "lr" })]);
     row([[1, M(mk[1], "A24")],
       [4, mirror ? { f: "Page1!B24", s: { ...C.txt, border: "lr", align: "left" } }
         : { v: desc2[0], s: { ...C.txt, border: "lr", align: "left" } }],
-      [2, { v: "", s: { ...C.txt, border: "lr" } }],
+      ...blank(2, { ...C.txt, border: "lr" }),
       [2, { v: `EX. RATE @ Rs.${num(ex)}`, s: { ...C.txt, border: "lr", align: "center" } }],
-      [2, { v: "", s: { ...C.txt, border: "lr" } }]], 12.75);
+      ...blank(2, { ...C.txt, border: "lr" })], 12.75);
   }
 
   /* One line of the goods frame, whichever page it lands on. */
@@ -217,9 +217,9 @@ export function customsInvoiceSheets(ctx) {
     const rate = band.per100 ? r.fobPc * 100 : r.fobPc;
     const gst = gstFor(ctx, r.it, r.supId);
     const cells = [[1, { v: "", s: G.colA }], [1, numOrText(r.it.code, G.code)],
-      [band.len ? 1 : 2, { v: (band.len ? r.it.size : bundled(r.it.size, r.it)) || "", s: G.ctr }]];
+      [band.len ? 1 : 2, { v: r.it.size || "", s: G.ctr }]];
     // Goods packed in bundles say so beside the length, or the size, as on the packing list.
-    if (band.len) cells.push([1, { v: bundled(r.it.length, r.it) || "", s: G.ctr }]);
+    if (band.len) cells.push([1, { v: r.it.length || "", s: G.ctr }]);
     cells.push(
       [1, { v: r.pieces, t: "n", s: G.num }],
       [1, { v: rate, t: "n", s: G.usd }],
@@ -552,7 +552,6 @@ export function customsInvoiceHtml(ctx) {
 
   const td = (v, cls = "", span = 1) =>
     `<td${span > 1 ? ` colspan="${span}"` : ""}${cls ? ` class="${cls}"` : ""}>${v == null || v === "" ? "&nbsp;" : v}</td>`;
-  const vl = (v, span = 1) => td(esc(v), "", span);
 
   /* On screen a figure has to read exactly as the cell it copies. The form
      itself is typed in formats that carry no separators — "$"0.00 for the
@@ -567,7 +566,7 @@ export function customsInvoiceHtml(ctx) {
      the address below that — one block down the left of the form, as the sheet
      anchors it across rows 2 to 7, with the boxes on the right keeping their
      own rows beside it. */
-  const letterhead = `<td class="lhead lf" rowspan="6" colspan="5">
+  const letterhead = `<td class="lhead lt" rowspan="6" colspan="5">
     ${imgTag(LOGO_SRC, "pllogo")}
     <div class="brand">${esc(E.name)}</div>
     ${[E.sub, addr[0], addr[1], [E.tel && `Tel: ${E.tel}`, E.email && `E-Mail: ${E.email}`].filter(Boolean).join(" ")]
@@ -590,7 +589,7 @@ export function customsInvoiceHtml(ctx) {
     <tr>${td(esc(bAddr[0] || ""), "lf", 5)}${td("", "lf")}${td("", "rt0", 5)}</tr>
     <tr>${td(esc([bAddr[1], b.country && `(${b.country})`].filter(Boolean).join(" ")), "lf bb", 5)}
       ${td("Ack Dt", "k lf")}${td(esc(s.ackDt || ""), "rt0", 5)}</tr>
-    <tr>${td("Invoice of:", "k lt")}${td(esc(desc3[0]), "lt", 4)}
+    <tr>${td("Invoice of:", "k lt")}${td(esc(desc3[0]), "lt0", 4)}
       ${td("Country of Origin", "k lt c", 3)}${td("Country of Final Destination", "k rt c", 3)}</tr>
     <tr>${td("", "lf")}${td(esc(desc3[1]), "", 4)}
       ${td(esc(E.origin || "INDIA"), "k lf bb c", 3)}${td(esc((s.finalDest || b.country || "").toUpperCase()), "k rt0 bb c", 3)}</tr>
@@ -609,29 +608,29 @@ export function customsInvoiceHtml(ctx) {
       ${td("", "lf bb", 2)}${td(esc(s.bankAddr || ""), "k rt0 bb", 4)}</tr>
     <tr>${td("Marks &amp; Nos.", "h l")}${td("No &amp; Kinds of Pkgs   Description of Goods", "h", 3)}
       ${["Quantity", "Rate", "Amount", "Rate", "Taxable Amount", "GST Rate", "GST Amount"].map((h) => td(h, "h")).join("")}</tr>
-    <tr>${vl(mk[0])}${td(esc(`${packagesText(ctx, rows)} CONTAINING`), "l", 4)}
-      ${td(esc(`${priced} IN US$`), "c", 2)}${td(esc(`${priced} IN INR`), "c", 2)}${td("", "", 2)}</tr>
-    <tr>${vl(mk[1])}${td(esc(desc2[0]), "l", 4)}${td("", "", 2)}
-      ${td(esc(`EX. RATE @ Rs.${num(ex)}`), "c", 2)}${td("", "", 2)}</tr>
-    <tr>${vl(mk[2])}${td(esc(desc2[1]), "l", 4)}${td("", "", 6)}</tr>`;
+    <tr>${td(esc(mk[0]), "lr")}${td(esc(`${packagesText(ctx, rows)} CONTAINING`), "l lr", 4)}
+      ${td(esc(`${priced} IN US$`), "c lr", 2)}${td(esc(`${priced} IN INR`), "c lr", 2)}${td("", "lr")}${td("", "lr")}</tr>
+    <tr>${td(esc(mk[1]), "lr")}${td(esc(desc2[0]), "l lr", 4)}${td("", "lr")}${td("", "lr")}
+      ${td(esc(`EX. RATE @ Rs.${num(ex)}`), "c lr", 2)}${td("", "lr")}${td("", "lr")}</tr>
+    <tr>${td(esc(mk[2]), "lr")}${td(esc(desc2[1]), "l lr", 4)}${td("", "lr").repeat(6)}</tr>`;
 
   let lastLenH = false;
   const line = (l) => {
     if (!l) return `<tr class="ln fl">${td("")}${td("")}${td("", "", lastLenH ? 1 : 2)}${lastLenH ? td("") : ""}${td("").repeat(7)}</tr>`;
     if (l.band) lastLenH = !!l.band.len;
-    if (l.kind === "head") return `<tr class="gd"><td>&nbsp;</td>${td(esc(l.band.head), "bnd l", 6)}${td("", "", 4)}</tr>`;
+    if (l.kind === "head") return `<tr class="gd">${td("", "v")}${td(esc(l.band.head), "bnd l", 6)}${td("", "v").repeat(4)}</tr>`;
     if (l.kind === "cols") {
       const B = l.band;
       const cells = [td("CODE", "hd"), td(esc(B.size), "hd", B.len ? 1 : 2)];
       if (B.len) cells.push(td("LEN (MM)", "hd"));
-      cells.push(td("PIECES", "hd"), td(esc(B.rate), "hd"), td("", "", 5));
-      return `<tr class="gd"><td>&nbsp;</td>${cells.join("")}</tr>`;
+      cells.push(td("PIECES", "hd"), td(esc(B.rate), "hd"), td("", "v").repeat(5));
+      return `<tr class="gd">${td("", "v")}${cells.join("")}</tr>`;
     }
     const { band, r } = l;
     const rate = band.per100 ? r.fobPc * 100 : r.fobPc;
     const g = gstFor(ctx, r.it, r.supId), tax = r.fobTotal * ex;
-    const cells = [td(esc(r.it.code), "c"), td(esc(band.len ? r.it.size : bundled(r.it.size, r.it)), "c", band.len ? 1 : 2)];
-    if (band.len) cells.push(td(esc(bundled(r.it.length, r.it)), "c"));
+    const cells = [td(esc(r.it.code), "c"), td(esc(r.it.size), "c", band.len ? 1 : 2)];
+    if (band.len) cells.push(td(esc(r.it.length), "c"));
     /* Where each figure sits in its column is the cell's own setting on their
        sheet: the quantity, the rate per piece and the GST rate centred, the
        money ranged right against the rule. */
@@ -644,7 +643,7 @@ export function customsInvoiceHtml(ctx) {
       `<td class="c">${Number((g * 100).toFixed(2))}%</td>`,
       `<td class="r" data-t="inr" data-v="${Math.round(tax * g)}">${ciInr(Math.round(tax * g))}</td>`,
     );
-    return `<tr class="ln"><td>&nbsp;</td>${cells.join("")}</tr>`;
+    return `<tr class="ln">${td("", "v")}${cells.join("")}</tr>`;
   };
 
   const foot = () => `
@@ -689,7 +688,10 @@ export function customsInvoiceHtml(ctx) {
   const framed = (lines) => Array.from({ length: bodyN }, (_, i) => {
     const html = line(lines[i]);
     const m = margin[i];
-    return m ? html.replace('<tr class="ln fl">', '<tr class="gd fl">').replace("<td>&nbsp;</td>", td(esc(String(m[0])), m[1])) : html;
+    /* The margin's entry takes the line's first cell — the marks column, ruled
+       down and never across, whatever the line beside it is. */
+    return m ? html.replace('<tr class="ln fl">', '<tr class="gd fl">')
+      .replace(/<td(?: class="v")?>&nbsp;<\/td>/, td(esc(String(m[0])), `${m[1]} v`)) : html;
   }).join("");
 
   /* The totals, the breakup by HSN code, the words and the declaration — the
@@ -710,7 +712,7 @@ export function customsInvoiceHtml(ctx) {
         ${td(ciInr(0), "bx r")}${td(ciInr(0), "bx r")}${td(ciInr(g), "bx r")}${td(ciInr(g), "bx r")}</tr>`;
     }).join("");
     return `
-    <tr class="tt">${td(fobBox ? ciInr(taxTot) : "", "k c")}${td(esc(air ? `Total ${air.terms} Value :` : "Total FOB Mumbai Value :"), "k l", 3)}${td("", "", 2)}
+    <tr class="tt">${td(fobBox ? ciInr(taxTot) : "", "k c")}${td(esc(air ? `Total ${air.terms} Value :` : "Total FOB Mumbai Value :"), "k l", 3)}${td("")}${td("")}
       ${td(ciUsd(fobUsd), "r dbl")}${td("")}${td(ciInr(taxTot), "r dbl")}${td("")}${td(ciInr(gstAll), "r dbl")}</tr>
     <tr>${td("", "lf bb")}${td("BREAKUP OF GST", "k bx", 2)}${td("UOM", "k bx c")}${td("VALUE (US$)", "k bx c")}
       ${td("TAXABLE VALUE (INR)", "k bx c", 2)}${td("CGST", "k bx c")}${td("SGST", "k bx c")}
@@ -730,11 +732,11 @@ export function customsInvoiceHtml(ctx) {
   } else {
     const page1 = `<table class="wb ci">${colg}<tbody>${head(false)}
       ${Array.from({ length: CI_P1_BODY }, (_, i) => line(p1[i])).join("")}
-      <tr class="tt">${td("")}${td("Total C/F Page :2", "k c", 3)}${td("", "", 2)}
+      <tr class="tt">${td("")}${td("Total C/F Page :2", "k c", 3)}${td("")}${td("")}
         ${td(ciUsd(cfUsd), "r dbl")}${td("")}${td(ciInr(cfTax), "r dbl")}${td("")}${td(ciInr(cfGst), "r dbl")}</tr>
       ${foot()}</tbody></table>`;
     const page2 = `<table class="wb ci">${colg}<tbody>${head(true)}
-      <tr class="ln">${td("")}${td("", "l", 4)}${td("BAL B/F…", "c")}${td(usd(cfUsd), "r")}${td("")}
+      <tr class="ln">${td("", "v")}${td("", "l", 4)}${td("BAL B/F…", "c")}${td(usd(cfUsd), "r")}${td("")}
         ${td(ciInr(cfTax), "r")}${td("")}${td(ciInr(cfGst), "r")}</tr>
       ${framed(p2)}${closing(true)}</tbody></table>`;
     pagesHtml = `${page1}<div class="pgbrk"></div>${page2}`;

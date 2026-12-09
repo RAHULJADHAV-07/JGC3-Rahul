@@ -6,6 +6,9 @@ export const EXPORTER = {
   name: "JAIKVIN GLOBAL",
   sub: "Merchant Exporters",
   addr: "A-101, Rajshree Royale, Navroji Lane, Ghatkopar (W), MUMBAI-400 086. Maharashtra (State Code : 27)",
+  /* The address as their printed letterhead carries it along the foot of
+     each letter (Numbering/11, 14–16) — one line, without the state code. */
+  footAddr: "A-101, Rajshree Royale, Navroji Lane, Karani Lane, Ghatkopar West, Mumbai-400086",
   tel: "9987122600",
   email: "aalok.shah@jaikvinglobal.com",
   iec: "AVIPS4808H",

@@ -93,3 +93,21 @@ class YourRef(Prices):
                                                                     "rows": [{"item_id": self.i[1], "unit_value": 110.0}]}))
         self.ok(self.client.post(f"/api/prices/revisions/{out['revision']}/withdraw"))
         self.assertEqual(self.refs(), [])
+
+    # ---- V-7.13.0: the price list's own save (Other Reports → Price list) ----
+    def unified(self, rows, your_ref):
+        return self.ok(self.client.post(f"/api/prices/unified/{self.buyer['id']}",
+                                         json={"effective": "2026-10-01", "your_ref": your_ref, "rows": rows}))
+
+    def test_price_list_save_with_a_new_purchase_price_keeps_its_ref(self):
+        out = self.unified([{"item_id": self.i[1], "unit_value": 110.0}], "Your E-mail Dt 06.02.2023")
+        self.assertEqual(out["purchase"], 1)
+        self.assertEqual([(r["supplier_id"], r["effective"], r["your_ref"]) for r in self.refs()],
+                         [(self.sup["id"], "2026-10-01", "Your E-mail Dt 06.02.2023")])
+
+    def test_price_list_ref_with_only_a_new_fob_is_not_kept(self):
+        # A ref belongs to a supplier rate change; a save that moves only our own
+        # FOB has none to hang it on — the screen says so before saving.
+        out = self.unified([{"item_id": self.i[1], "unit_fob100": 77.0}], "Your E-mail Dt 06.02.2023")
+        self.assertEqual((out["purchase"], out["fob"]), (0, 1))
+        self.assertEqual(self.refs(), [])

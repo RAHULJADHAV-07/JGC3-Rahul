@@ -90,11 +90,15 @@ function PreShipPanel({ inv, onWizard }) {
     ["pol", "Port of loading", "text"], ["pod", "Ship to port (discharge)", "text"], ["terms", "Terms of delivery", "text"],
     ["skids", "No. of skids", "number"], ["skidWt", "Skid wt (kg)", "number"],
     ["freight", "Approx freight (US$)", "number"], ["exRate", "Exchange rate ₹/$", "number"],
+    ["otherRef", "Other reference(s)", "text"],
   ] : [
     ["container", "Container No.", "text"], ["seal", "Seal No.", "text"],
     ["blNo", "BL No.", "text"], ["blDate", "BL Date", "date"], ["tareWt", "Tare wt (kg)", "number"],
     ["shipName", "Ship name", "text"], ["voyage", "Voyage No.", "text"], ["pod", "Ship to port (discharge)", "text"],
     ["terms", "Terms of delivery", "text"], ["exRate", "Exchange rate ₹/$", "number"],
+    // Printed beside the buyer's orders on the custom invoice and the packing
+    // lists — "Other Reference(s):" (V-7.13.0; before, only the 3-step shipment had it).
+    ["otherRef", "Other reference(s)", "text"],
   ];
 
   return (

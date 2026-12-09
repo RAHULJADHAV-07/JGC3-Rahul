@@ -1116,7 +1116,8 @@ test("ship name and voyage: two boxes, one line on the papers", () => {
   assert.deepEqual(splitVessel({ vessel: "CAPE SYROS 092E" }), { shipName: "CAPE SYROS", voyage: "092E" });
   assert.deepEqual(splitVessel({ vessel: "MAERSK" }), { shipName: "MAERSK", voyage: "" });
   assert.deepEqual(splitVessel({ vessel: "X 1", shipName: "Y", voyage: "" }), { shipName: "Y", voyage: "" });
-  assert.equal(vesselText({ shipName: " CAPE SYROS ", voyage: "092E" }), "CAPE SYROS 092E");
+  // V-7.13.0: the word VOYAGE between the two, as their copies print it.
+  assert.equal(vesselText({ shipName: " CAPE SYROS ", voyage: "092E" }), "CAPE SYROS VOYAGE 092E");
   assert.equal(withVessel({ shipName: "MSC ANNA", voyage: "" }).vessel, "MSC ANNA");
   assert.equal(withVessel({ vessel: "OLD" }).vessel, "OLD");                // untouched without the boxes
 });
@@ -1241,4 +1242,60 @@ test("supplier packing: each line says BUNDLE or CARTON, and the boxes are split
   const tail = cells.slice(-2);
   assert.deepEqual(tail.map((r) => r[10]), ["CARTONS", "BUNDLES"]);
   assert.match(String(sheet.rows.at(-1)[13].f), /^SUMIF\(\$S4:\$S6,"BUNDLE",N4:N6\)$/);
+});
+
+/* ---------------------------------------------------------------- V-7.13.0 */
+import { sheetHtml } from "../src/lib/docs/common.js";
+
+test("Shipped per: CAPE SYROS VOYAGE 092E, from the two boxes, never doubled", () => {
+  assert.equal(vesselText({ shipName: "CAPE SYROS", voyage: "VOYAGE 092E" }), "CAPE SYROS VOYAGE 092E");
+  assert.equal(vesselText({ shipName: "XIN MEI ZHOU", voyage: "voy. 0FBIOE1NL" }), "XIN MEI ZHOU VOYAGE 0FBIOE1NL");
+  assert.equal(vesselText({ shipName: "", voyage: "092E" }), "092E");
+  // An older one-line entry with the word in it reads back into the two boxes.
+  assert.deepEqual(splitVessel({ vessel: "CAPE SYROS VOYAGE 092E" }), { shipName: "CAPE SYROS", voyage: "092E" });
+  assert.deepEqual(splitVessel({ vessel: "XIN MEI ZHOU VOY 0FBIOE1NL" }), { shipName: "XIN MEI ZHOU", voyage: "0FBIOE1NL" });
+  // The papers rebuild the line (docCtx · docShip), so one saved as
+  // "CAPE SYROS 092E" prints the word; a one-line entry is left as it is.
+  assert.equal(withVessel({ shipName: "CAPE SYROS", voyage: "092E", vessel: "CAPE SYROS 092E" }).vessel, "CAPE SYROS VOYAGE 092E");
+  assert.equal(withVessel({ vessel: "OLD LINE 7" }).vessel, "OLD LINE 7");
+});
+
+test("a worksheet drawn as HTML shows only its print area, less the columns it hides", () => {
+  const sheet = {
+    widths: [10, 10, 10, 10], printArea: "A1:C2",
+    rows: [["a", "b", "c", "past the area"], [{ v: "wide" }, "", "", ""]],
+    merges: ["A2:D2"],
+  };
+  const h = sheetHtml(sheet, { width: 300 });
+  assert.equal((h.match(/<col /g) || []).length, 3);
+  assert.doesNotMatch(h, /past the area/);
+  assert.match(h, /colspan="3"/);                           // the merge stops at the area's edge
+  const hid = sheetHtml({ ...sheet, hiddenCols: [1] }, { width: 300 });
+  assert.equal((hid.match(/<col /g) || []).length, 2);
+  assert.doesNotMatch(hid, />b</);
+  assert.match(hid, /colspan="2"/);
+  // Each shown column keeps its share of the width.
+  assert.match(hid, /<col style="width:150\.00px"><col style="width:150\.00px">/);
+});
+
+import { PRINT_CSS as PRINT_CSS_7131, FORM_WRAPS } from "../src/lib/download.js";
+import { PREVIEW_CSS as PREVIEW_CSS_7131 } from "../src/lib/docs/index.js";
+import { SHEET_FONT_CSS } from "../src/lib/sheetFont.js";
+
+test("Calibri travels with the papers: the machine's own, else the metric twin carried inline", () => {
+  const faces = [...SHEET_FONT_CSS.matchAll(/@font-face\s*\{[^}]*font-family:\s*Calibri;[^}]*font-weight:\s*(\d+);[^}]*src:\s*local\("Calibri[^"]*"\)[^}]*url\(data:font\/woff2;base64,([A-Za-z0-9+/=]+)\)/g)];
+  assert.deepEqual(faces.map((m) => m[1]).sort(), ["400", "700"]);
+  faces.forEach((m) => assert.equal(Buffer.from(m[2], "base64").subarray(0, 4).toString("latin1"), "wOF2"));
+  // In the print styles and the preview alike — the direct PDF cannot fetch a font.
+  assert.ok(PRINT_CSS_7131.includes(SHEET_FONT_CSS));
+  assert.ok(PREVIEW_CSS_7131.includes(SHEET_FONT_CSS));
+});
+
+test("the reports' plain-table Arial leaves the forms typed in their own face", () => {
+  ["sup", "pkd", "cha", "bla", "si", "cs", "ltb", "ebr", "ewx", "evd"].forEach((k) => assert.match(FORM_WRAPS, new RegExp(`\\.${k}\\b`)));
+  // The selector in front of each plain-table rule, from the last "}" before it.
+  const lead = (css) => { const i = css.indexOf("table:not([class]) td"); return css.slice(css.lastIndexOf("}", i) + 1, i); };
+  assert.ok(lead(PRINT_CSS_7131).includes(`:not(${FORM_WRAPS})`), "print: the Arial rule skips the forms");
+  assert.ok(lead(PREVIEW_CSS_7131).includes(`:not(${FORM_WRAPS})`), "preview: the Arial rule skips the forms");
+  assert.match(PRINT_CSS_7131, /:where\([^)]*\.sup[^)]*\) td \{ font-family: inherit; font-size: inherit; \}/);
 });

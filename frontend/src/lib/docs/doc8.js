@@ -38,8 +38,7 @@ export function supplierPurchaseSheet(ctx, rows) {
     tailBlank: { font: "ref", border: false, valign: "center" },
   };
   const H = (v) => ({ v, s: S.head });
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const firstBand = groups.length ? groups[0] : "";
+  const firstBand = rows[0]?.blockHead || "";
 
   const out = [
     [{ v: `PO NO. ${poBannerList(ctx)}`, s: S.banner }, ...Array(15).fill({ v: "", s: S.banner })],
@@ -57,7 +56,7 @@ export function supplierPurchaseSheet(ctx, rows) {
   ];
   const heights = [undefined, 12.75, undefined];
 
-  const bandAt = bandOpener(rows, firstBand);
+  const bandAt = bandOpener();
   let first = 0;
   let last = 0;
   const gst = purchaseGst(ctx, rows);
@@ -148,8 +147,7 @@ export function supplierPurchaseSheet(ctx, rows) {
 
 export const B_8 = (ctx) => {
   const rows = L(ctx);
-  const groups = [...new Set(rows.map((r) => String(r.it.group || "").trim()).filter(Boolean))];
-  const bandAt = bandOpener(rows, groups.length ? groups[0] : "");
+  const bandAt = bandOpener();
   const value = sum(rows, "valTotal");
   const gst = purchaseGst(ctx, rows);
   const gstTotal = gst.amount;
@@ -185,7 +183,7 @@ export const B_8 = (ctx) => {
         <th>SIZE</th><th>LENGTH</th><th colspan="2">PACKING</th>
         <th rowspan="2">DESCRIPTION</th><th rowspan="2">BAR CODES</th><th rowspan="2">HSN CODE</th>
         <th colspan="2">QUANTITY</th><th colspan="2">${esc(ddmm(ctx.inv.date))}</th></tr>
-      <tr class="hd2"><th class="gd" colspan="3">${esc(groups[0] || "")}</th>
+      <tr class="hd2"><th class="gd" colspan="3">${esc(rows[0]?.blockHead || "")}</th>
         <th>MM / IN</th><th>MM</th><th>UNIT</th><th data-k="packbox">BOX</th>
         <th data-k="qty">PCS</th><th data-k="box">BOX</th>
         <th data-k="valunit">UNIT</th><th data-k="valtot">TOTAL</th></tr>

@@ -1,5 +1,34 @@
-import { PKD, PKD_ADDR, PKD_ADDR_CX, PKD_BASE, PKD_CLASS, PKD_COL_AJ, PKD_DEFAULT_W, PKD_HEAD_CY, PKD_MARK, PKD_MARK_BOX, PKD_MARK_BOX_CX, PKD_MARK_BOX_CY, PKD_MARK_CX, PKD_MARK_CY, PKD_PLACE, PKD_SCALE, esc, fitSheet, formGrid, pkd21Rows, pkdWidths } from "./common.js";
-import { ADDRESS_SRC, LOGO_SRC, addressImage, imgTag, logoImage } from "../logo.js";
+import { PKD, PKD_ADDR, PKD_ADDR_CX, PKD_BASE, PKD_CLASS, PKD_COL_AJ, PKD_COL_W, PKD_DEFAULT_W, PKD_HEAD_CY, PKD_MARK, PKD_MARK_BOX, PKD_MARK_BOX_CX, PKD_MARK_BOX_CY, PKD_MARK_CX, PKD_MARK_CY, PKD_PLACE, PKD_SCALE, PKD_SIGN, esc, fitSheet, formGrid, pkd21Rows, pkdWidths } from "./common.js";
+import { ADDRESS_SRC, LOGO_SRC, SIGN_SRC, STAMP_SRC, addressImage, imgTag, logoImage, signImage, stampImage } from "../logo.js";
+
+/* A distance from the left of the form, in EMU, as the column it falls in and
+   how far into it — the way a worksheet anchors a picture. */
+const colAt = (x) => {
+  let col = 0, left = x;
+  while (col < PKD_COL_W.length - 1 && left >= PKD_COL_W[col]) { left -= PKD_COL_W[col]; col += 1; }
+  return { col, colOff: Math.round(left) };
+};
+
+/* The signature and the stamp on the sheet, anchored on the "FOR …" line. */
+function pkdScans(rows) {
+  const row = rows.findIndex((r) => r.sg);
+  if (row < 0) return [];
+  const sign = signImage(PKD_SIGN.sign.cx), stamp = stampImage(PKD_SIGN.stamp.cx);
+  return [
+    sign && { ...sign, name: "Signature", ...colAt(PKD_SIGN.sign.x), row, rowOff: PKD_SIGN.sign.y },
+    stamp && { ...stamp, name: "Stamp", ...colAt(PKD_SIGN.stamp.x), row, rowOff: PKD_SIGN.stamp.y },
+  ].filter(Boolean);
+}
+
+/* The same two on the page: placed from the corner of the "FOR …" line by the
+   share of the form's width their anchors give them, and the depth in points
+   the form is stepped by. */
+function pkdScansHtml() {
+  if (!SIGN_SRC) return "";
+  const at = (p) => `position:absolute;left:${(p.x / PKD_COL_AJ * 100).toFixed(3)}%;`
+    + `top:calc(var(--pkdpt, 1pt) * ${(p.y / 12700).toFixed(2)});width:${(p.cx / PKD_COL_AJ * 100).toFixed(3)}%;height:auto`;
+  return imgTag(SIGN_SRC, "pkdsign", at(PKD_SIGN.sign)) + imgTag(STAMP_SRC, "pkdstamp", at(PKD_SIGN.stamp));
+}
 
 export function pkd21Sheet(ctx, name, opts) {
   const rows = pkd21Rows(ctx, opts);
@@ -22,6 +51,7 @@ export function pkd21Sheet(ctx, name, opts) {
     images: [
       addressImage(PKD_ADDR_CX) && { ...addressImage(PKD_ADDR_CX), ...PKD_ADDR },
       mark && { ...mark, name: "Mark", ...PKD_MARK, cx: PKD_MARK_CX, cy: PKD_MARK_CY },
+      ...pkdScans(rows),
     ].filter(Boolean),
     frames: [{ name: "Mark frame", ...PKD_MARK_BOX, cx: PKD_MARK_BOX_CX, cy: PKD_MARK_BOX_CY }],
     /* Their file fits the form to one page both ways. Say only the height and
@@ -64,7 +94,11 @@ export function packagingDeclaration(ctx, opts) {
     >${imgTag(ADDRESS_SRC, "lhaddr", place(PKD_PLACE.addr))}<span class="lhbx" style="${place(PKD_PLACE.box)}"></span
     >${imgTag(LOGO_SRC, "lhlogo", place(PKD_PLACE.mark))}</div></td></tr>`;
   const body = all.filter((r) => !r.lh)
-    .map((r) => `<tr>${r.cells.map(cell).join("")}</tr>`).join("");
+    .map((r) => (r.sg
+      // The line the scans stand on carries them, over the rows under it.
+      ? `<tr>${r.cells.map(cell).join("").replace(/^<td/, '<td style="position:relative;overflow:visible"')
+        .replace(/<\/td>$/, `${pkdScansHtml()}</td>`)}</tr>`
+      : `<tr>${r.cells.map(cell).join("")}</tr>`)).join("");
   return `<div class="pkd"><table><colgroup>${colg}</colgroup>
     ${letterhead}${body}</table></div>`;
 }

@@ -27,10 +27,12 @@ const S = {
   h2: { font: "h2", border: false },
   sub: { font: "sub", border: false },
   plain: { border: false },
-  head: { font: "white", fill: "head", align: "center", wrap: true },
-  key: { font: "bold", fill: "key" },
-  sec: { font: "bold", fill: "sec" },
-  tot: { font: "bold", fill: "tot" },
+  /* Bold black on white — no tinted fills — as the client's own workbooks
+     head, band and total their tables (V-7.13.0). */
+  head: { font: "bold", align: "center", wrap: true },
+  key: { font: "bold" },
+  sec: { font: "bold" },
+  tot: { font: "bold" },
   bold: { font: "bold" },
 };
 

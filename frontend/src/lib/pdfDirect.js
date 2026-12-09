@@ -21,6 +21,7 @@
    cannot do one of these steps throws, and the caller falls back to the
    print dialog. */
 import { fitCells, fitPages, fitWidths } from "./fitCells.js";
+import { sheetFontsReady } from "./sheetFont.js";
 
 const PX = 96 / 25.4;            // CSS px per mm
 const PT = 72 / 96;              // PDF points per CSS px
@@ -50,6 +51,7 @@ async function layOut(bodyHtml, css, widthPx, orientation) {
     ]),
     new Promise((r) => setTimeout(r, 2000)),
   ]);
+  await sheetFontsReady(doc);
   try {
     fitCells(doc.body);
     fitWidths(doc);

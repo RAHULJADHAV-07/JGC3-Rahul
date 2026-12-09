@@ -1,4 +1,4 @@
-import { AIR_MARGIN_ONE, CI_ONE_BODY, airMargin, airOf, fitsOnePage, gstinLine, marksLines, CI_BUYER_BANDS, CI_P1_BODY_BUYER, CI_P1_TOP, CI_P2_TOP, CI_PLAIN, CI_USD, CI_USDT, L, USD, addrLines, amountWords, bundled, buyerGoods, ciMarks, ciP2Body, ddmm, esc, fitSheet, formGrid, formLogo, invoiceBands, invoiceLayout, num, numOrText, packagesText, poHeaderList, sum, wrapTo } from "./common.js";
+import { AIR_MARGIN_ONE, CI_ONE_BODY, airMargin, airOf, fitsOnePage, gstinLine, marksLines, CI_BUYER_BANDS, CI_P1_BODY_BUYER, CI_P1_TOP, CI_P2_TOP, CI_PLAIN, CI_USD, CI_USDT, L, USD, addrLines, amountWords, buyerGoods, ciMarks, ciP2Body, ddmm, esc, fitSheet, formGrid, formLogo, invoiceBands, invoiceLayout, num, numOrText, packagesText, poHeaderList, sum, wrapTo } from "./common.js";
 import { LOGO_SRC, imgTag } from "../logo.js";
 import { colLetter } from "../xlsx.js";
 
@@ -29,7 +29,7 @@ const pkgLines = (ctx, rows, bands) => (airOf(ctx)
 export function commercialInvoiceSheets(ctx) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
   const rows = L(ctx);
-  const bands = invoiceBands(ctx, CI_BUYER_BANDS);
+  const bands = invoiceBands(ctx, CI_BUYER_BANDS, { pipeLen: true });
   const { p1, p2, one } = commercialLayout(ctx, bands);
   const marks = ciMarks(ctx, rows);
   const mk = marksLines(ctx, marks);
@@ -191,7 +191,10 @@ export function commercialInvoiceSheets(ctx) {
         [B.len ? 1 : 6, { v: B.size, s: G.cols }]];
       /* No length, and the size takes its column and the four the rupee half
          takes on the customs copy — no blank columns between. */
-      if (B.len) cells.push([5, { v: "LEN (MM)", s: G.cols }]);
+      /* The length in a column of its own, the four after it left open to the
+         quantity — ruled across, not down — as their sheet sets it (V-7.13.0). */
+      if (B.len) cells.push([1, { v: "LEN (MM)", s: { ...G.cols, border: { ...G.cols.border, r: "" } } }],
+        [4, { v: "", s: { ...G.cols, border: { ...G.cols.border, l: "", r: "" } } }]);
       cells.push([1, { v: "PIECES", s: G.cols }],
         [1, { v: B.rate, s: G.cols }], [1, { v: "", s: G.fill }]);
       row(cells);
@@ -200,8 +203,9 @@ export function commercialInvoiceSheets(ctx) {
     const { band, r } = line;
     const rate = band.per100 ? r.fobPc * 100 : r.fobPc;
     const cells = [[1, { v: "", s: G.colA }], [1, numOrText(r.it.code, G.code)],
-      [band.len ? 1 : 6, { v: (band.len ? r.it.size : bundled(r.it.size, r.it)) || "", s: G.ctr }]];
-    if (band.len) cells.push([5, { v: bundled(r.it.length, r.it) || "", s: G.ctr }]);
+      [band.len ? 1 : 6, { v: r.it.size || "", s: G.ctr }]];
+    if (band.len) cells.push([1, { v: r.it.length || "", s: { ...G.ctr, border: { ...G.ctr.border, r: "" } } }],
+      [4, { v: "", s: { ...G.ctr, border: { ...G.ctr.border, l: "", r: "" } } }]);
     cells.push(
       [1, { v: r.pieces, t: "n", s: G.num }],
       [1, { v: rate, t: "n", s: G.usd }],
@@ -347,7 +351,7 @@ export function commercialInvoiceSheets(ctx) {
 export function commercialInvoiceHtml(ctx) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
   const rows = L(ctx);
-  const bands = invoiceBands(ctx, CI_BUYER_BANDS);
+  const bands = invoiceBands(ctx, CI_BUYER_BANDS, { pipeLen: true });
   const { p1, p2, one } = commercialLayout(ctx, bands);
   const marks = ciMarks(ctx, rows);
   const mk = marksLines(ctx, marks);
@@ -370,12 +374,11 @@ export function commercialInvoiceHtml(ctx) {
 
   const td = (v, cls = "", span = 1) =>
     `<td${span > 1 ? ` colspan="${span}"` : ""}${cls ? ` class="${cls}"` : ""}>${v == null || v === "" ? "&nbsp;" : v}</td>`;
-  const vl = (v, span = 1) => td(esc(v), "", span);
   // The form is typed in formats that carry no separators, as the sheet is.
   const ciUsd = (n) => `$${Number(n || 0).toFixed(2)}`;
   const ciInt = (n) => String(Math.round(Number(n) || 0));
 
-  const letterhead = `<td class="lhead lf" rowspan="6" colspan="5">
+  const letterhead = `<td class="lhead lt" rowspan="6" colspan="5">
     ${imgTag(LOGO_SRC, "pllogo")}
     <div class="brand">${esc(E.name)}</div>
     ${[E.sub, addr[0], addr[1], [E.tel && `Tel: ${E.tel}`, E.email && `E-Mail: ${E.email}`].filter(Boolean).join(" ")]
@@ -415,36 +418,36 @@ export function commercialInvoiceHtml(ctx) {
       ${td("", "lf bb", 2)}${td(esc(s.bankAddr || ""), "k rt0 bb", 4)}</tr>
     <tr>${td("Marks &amp; Nos.", "h l")}${td("No &amp; Kinds of Pkgs   Description of Goods", "h", 7)}
       ${["Quantity", "Rate", "Amount"].map((h) => td(h, "h")).join("")}</tr>
-    <tr class="gd">${vl(mk[0])}${td(esc(pk[0]), "l", 7)}
-      ${td("")}${td(esc(`${priced} IN US$`), "c", 2)}</tr>
-    <tr class="gd">${vl(mk[1])}${td(esc(pk[1] || ""), "l", 7)}${td("")}${td("")}
-      ${td(second ? ciUsd(cfUsd) : "", "r")}</tr>
-    <tr class="gd">${vl(mk[2])}${td(esc(pk[2] || ""), "l", 7)}${td("")}${td("")}${td("")}</tr>`;
+    <tr class="gd">${td(esc(mk[0]), "v")}${td(esc(pk[0]), "l v", 7)}
+      ${td("", "v")}${td(esc(`${priced} IN US$`), "c v", 2)}</tr>
+    <tr class="gd">${td(esc(mk[1]), "v")}${td(esc(pk[1] || ""), "l v", 7)}${td("", "v")}${td("", "v")}
+      ${td(second ? ciUsd(cfUsd) : "", "r v")}</tr>
+    <tr class="gd">${td(esc(mk[2]), "v")}${td(esc(pk[2] || ""), "l v", 7)}${td("", "v").repeat(3)}</tr>`;
 
   const line = (l) => {
     /* Quantity, Rate and Amount are ruled as their own columns on every line,
        so the three rules run unbroken from the heading to the total. */
     const qra = `${td("")}${td("")}${td("")}`;
     if (!l) return `<tr class="gd fl">${td("")}${td("", "", 7)}${qra}</tr>`;
-    if (l.kind === "head") return `<tr class="gd"><td>&nbsp;</td>${td(esc(l.band.head), "bnd l", 7)}${qra}</tr>`;
+    if (l.kind === "head") return `<tr class="gd">${td("", "v")}${td(esc(l.band.head), "bnd l", 7)}${qra}</tr>`;
     if (l.kind === "cols") {
       const B = l.band;
       /* No length, and the size takes its column and the four the rupee half
          takes on the customs copy — no blank columns between. */
       const cells = [td("CODE", "hd"), td(esc(B.size), "hd", B.len ? 1 : 6)];
-      if (B.len) cells.push(td("LEN (MM)", "hd", 5));
+      if (B.len) cells.push(td("LEN (MM)", "hd nr"), td("", "nl", 4));
       cells.push(td("PIECES", "hd"), td(esc(B.rate), "hd"), td(""));
-      return `<tr class="gd"><td>&nbsp;</td>${cells.join("")}</tr>`;
+      return `<tr class="gd">${td("", "v")}${cells.join("")}</tr>`;
     }
     const { band, r } = l;
     const rate = band.per100 ? r.fobPc * 100 : r.fobPc;
-    const cells = [td(esc(r.it.code), "c"), td(esc(band.len ? r.it.size : bundled(r.it.size, r.it)), "c", band.len ? 1 : 6)];
-    if (band.len) cells.push(td(esc(bundled(r.it.length, r.it)), "c", 5));
+    const cells = [td(esc(r.it.code), "c"), td(esc(r.it.size), "c", band.len ? 1 : 6)];
+    if (band.len) cells.push(td(esc(r.it.length), "c nr"), td("", "nl", 4));
     cells.push(
       `<td class="c" data-t="int" data-v="${r.pieces}">${ciInt(r.pieces)}</td>`,
       `<td class="c" data-t="usd" data-v="${rate}">${ciUsd(rate)}</td>`,
       `<td class="r" data-t="usd" data-v="${r.fobTotal}">${ciUsd(r.fobTotal)}</td>`);
-    return `<tr class="ln"><td>&nbsp;</td>${cells.join("")}</tr>`;
+    return `<tr class="ln">${td("", "v")}${cells.join("")}</tr>`;
   };
 
   /* The declaration at the foot of both pages. The buyer's copy claims nothing
@@ -480,7 +483,9 @@ export function commercialInvoiceHtml(ctx) {
     const cell = margin[i];
     const out = line(lines[i]);
     return cell == null ? out
-      : out.replace('<tr class="gd fl">', '<tr class="gd">').replace("<td>&nbsp;</td>", `<td class="c k">${esc(String(cell))}</td>`);
+      /* An empty line keeps its "fl": it stays ruled down and not across, as
+         the customs copy's margin lines are. */
+      : out.replace(/<td(?: class="v")?>&nbsp;<\/td>/, `<td class="c k v">${esc(String(cell))}</td>`);
   }).join("");
   // The FOB box beside the total is the sea copy's; a CFR air copy states its FOB in the margin.
   const closing = () => `

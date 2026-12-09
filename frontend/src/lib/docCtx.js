@@ -12,6 +12,7 @@ import { cleanPack, itemPack, packKind } from "./packaging.js";
    React so the unit tests can read it. */
 export { EXPORTER, exporterOf } from "./exporter.js";
 import { exporterOf } from "./exporter.js";
+import { withVessel } from "./modes.js";
 
 /* `hidden` is the set of item fields unticked under Setup → Items. The
    papers blank the ones that are pure identity (OSWIN, GL, bar code); see
@@ -105,10 +106,16 @@ export const docTransport = (t) => ({
   supplierId: t.supplier_id, supplierIds: t.supplier_ids || [],
 });
 
+/* The shipment as the papers read it (V-7.13.0): the vessel line is made from
+   the ship's name and voyage as typed now — "CAPE SYROS VOYAGE 092E" — rather
+   than the line saved with them, so a shipment saved before the word VOYAGE
+   came back prints it too. */
+export const docShip = (ship) => withVessel(ship || {});
+
 export const docInvoice = (inv) => (inv ? {
   id: inv.id, invoiceNo: inv.invoice_no, date: inv.date, buyerId: inv.buyer_id,
   rbi: inv.rbi, serialStart: inv.serial_start,
-  vehicles: inv.vehicles || {}, ship: inv.ship || {}, stepSkip: inv.step_skip || {},
+  vehicles: inv.vehicles || {}, ship: docShip(inv.ship), stepSkip: inv.step_skip || {},
   packingTransports: inv.packing_transports || {},
   /* item id → [{po, date, boxes}]: the orders this invoice's boxes cleared,
      oldest first, from the server's FIFO ledger. Absent on an API that

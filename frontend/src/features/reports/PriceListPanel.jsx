@@ -530,6 +530,13 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
   const fobIds = changes.filter(([, c]) => c.unit_fob100 != null).map(([r]) => r.item_id);
   const behind = changes.filter(([r, c]) => c.unit_value != null && day && r.price_from && day < r.price_from);
   const suspects = changes.filter(([r, c]) => c.unit_value != null && suspect(pctChange(r.unit_value, c.unit_value)));
+  /* "Your Ref" is kept with the supplier's rate change — the new purchase
+     prices — and printed on that supplier's POs dated from the day it holds
+     from. A save with no new purchase price has nothing to keep it with, and
+     used to drop it without a word (V-7.13.0). */
+  const refTyped = !!yourRef.trim();
+  const refSups = [...new Set(changes.filter(([, c]) => c.unit_value != null).map(([r]) => r.supplier_id))];
+  const refOrphan = refTyped && !refSups.length;
 
   const set = (id, k, v) => setDraft((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
   const discard = () => { setDraft({}); setErr(""); };
@@ -554,7 +561,7 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
   };
   const onSave = () => save().catch((e) => setErr(errorText(e).text));
   const onSaveKeep = () => save(false).catch((e) => setErr(errorText(e).text));
-  const leave = useUnsaved({ count: changes.length, save, discard, canSave: !!day && !reach.blocked, what: "price",
+  const leave = useUnsaved({ count: changes.length, save, discard, canSave: !!day && !reach.blocked && !refOrphan, what: "price",
     blocked: reach.blocked && "Choose first whether the open orders take the new prices — the tick below the date, or “Save, orders unchanged”." });
   const applyMargin = () => {
     if (figure(marginAll) == null) return;
@@ -674,7 +681,9 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
       <Dashboard saved={paramsQ.data || pq.data?.params} draft={dash} setDraft={setDash} canEdit={canEdit} />
       <SaveBar day={day} setDay={setDay} note={note} setNote={setNote} count={changes.length} hidden={hiddenCount}
         saving={saveUnified.isPending} canEdit={canEdit} onSave={onSave} onDiscard={discard} onRevisions={() => setRevs(true)}
-        blocked={changes.length ? reach.blocked : ""} onSaveKeep={reach.reached ? onSaveKeep : undefined}
+        blocked={refOrphan && changes.length ? "Your Ref goes with a new purchase price — type the supplier's new price, or clear Your Ref."
+          : changes.length ? reach.blocked : ""}
+        onSaveKeep={reach.reached && !refOrphan ? onSaveKeep : undefined}
         extra={canEdit && (
           <>
             {/* The supplier's own reference for these rates — printed as "Your
@@ -695,6 +704,18 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
           </>
         )} />
       {err && <Note tone="amber" icon={AlertTriangle}>{err}</Note>}
+      {refOrphan && (
+        <Note tone="amber" icon={AlertTriangle}>
+          Your Ref “{yourRef.trim()}” is kept with a new purchase price, and no purchase price has been changed — so it would not be
+          saved and no supplier PO would print it. Type the supplier's new purchase price beside it, or clear Your Ref.
+        </Note>
+      )}
+      {refTyped && !refOrphan && (
+        <Note tone="teal" icon={CalendarDays}>
+          Your Ref “{yourRef.trim()}” will print on the supplier PO of {refSups.map(supCode).join(", ")} for every order dated
+          {day ? ` from ${dmyNum(day)}` : " from the day the prices hold from"} on — orders dated before that day keep the reference they had.
+        </Note>
+      )}
       {changes.length > 0 && (supIds.length > 0 || fobIds.length > 0) && (
         <ApplyToOrders day={day} itemIds={[...new Set([...supIds, ...fobIds])]} reach={reach} canEdit={canEdit} />
       )}
