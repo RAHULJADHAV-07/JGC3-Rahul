@@ -49,6 +49,7 @@ const { docCtx, poCtx } = await server.ssrLoadModule("/src/lib/docCtx.js");
 const docs = await server.ssrLoadModule("/src/lib/docs.js");
 const C = await server.ssrLoadModule("/src/lib/docs/common.js");
 const SEQ = await server.ssrLoadModule("/src/lib/sequence.js");
+const XL = await server.ssrLoadModule("/src/lib/xlsx.js");
 await (await server.ssrLoadModule("/src/lib/logo.js")).primeLogo();
 
 /* ---- the demo shipment ---------------------------------------------------- */
@@ -305,7 +306,8 @@ check("Length column", "doc 18/31 bands: moulded fittings carry no LEN", moulded
 check("Length column", "doc 19/20/32 bands: moulded fittings carry no LEN", moulded(C.packingBands(ctx)).every((b) => !b.len));
 // V-7.10.1: the PP pipes print their length on 17, 18 and 19 by sea; 31 still prints none.
 check("Length column", "17, 18, 19 give the PP pipes a LEN column; the shared default does not", C.packingBands(ctx, false, { pipeLen: true }).some((b) => b.len) && C.invoiceBands(ctx, undefined, { pipeLen: true }).some((b) => b.len) && C.packingBands(ctx).every((b) => !b.len) && C.invoiceBands(ctx).every((b) => !b.len));
-check("Length column", "docs 18 and 19 print LEN (MM) for the pipes, 31 does not", ["18", "19"].every((no) => /LEN \(MM\)/.test(html(no))) && !/LEN \(MM\)/.test(html("31")));
+// V-7.13.0: the commercial invoice (31) and the buyer's packing list (32) give Oswin's pipes their length too.
+check("Length column", "docs 18, 19, 31 and 32 print LEN (MM) for the pipes", ["18", "19", "31", "32"].every((no) => /LEN \(MM\)/.test(html(no))), ["18", "19", "31", "32"].filter((no) => !/LEN \(MM\)/.test(html(no))).join(", "));
 check("Length column", "doc 19: PET1512 prints no 300 length", /PET1512 15 300 /.test(t19) && !/PET1512 15 300 300/.test(t19), "PET1512 → size 15, then Qty/Ctn 300");
 });
 
@@ -331,7 +333,10 @@ const t = (c, no = "19") => text(html(no, c));
 const RULE = [{ type: "Bundle", above_mm: 1000 }];
 const plain = t(ctxWith(base, null));
 check(A, "no rule, item in cartons: no (BUNDLES) by the 1800 mm riser", !plain.includes("1800 (BUNDLES)"));
-check(A, "rule Bundle above 1000 mm: (BUNDLES) by the 1800 mm riser on 18 and 19", t(ctxWith(base, RULE)).includes("1800 (BUNDLES)") && t(ctxWith(base, RULE), "18").includes("1800 (BUNDLES)"));
+check(A, "rule Bundle above 1000 mm: (BUNDLES) by the 1800 mm riser on the packing list (19)", t(ctxWith(base, RULE)).includes("1800 (BUNDLES)"));
+// V-7.13.0: only the pre-shipment packing lists say so — never an invoice, nor the buyer's copy.
+check(A, "…and on no invoice (17, 18, 31) nor the buyer's packing list (32)", ["17", "18", "31", "32"].every((no) => !t(ctxWith(base, RULE), no).includes("(BUNDLES)")),
+  ["17", "18", "31", "32"].filter((no) => t(ctxWith(base, RULE), no).includes("(BUNDLES)")).join(", "));
 check(A, "rule above 2000 mm: the 1800 mm riser stays in cartons", !t(ctxWith(base, [{ type: "Bundle", above_mm: 2000 }])).includes("1800 (BUNDLES)"));
 check(A, "Cartons above 1000 mm beats the item's Bundles", !t(ctxWith(D, [{ type: "Cartons", above_mm: 1000 }])).includes("1800 (BUNDLES)") && t(ctxWith(D, null)).includes("1800 (BUNDLES)"));
 const two = [{ type: "Bundle", above_mm: 1000 }, { type: "Demo pack", above_mm: 1500 }];
@@ -663,10 +668,10 @@ group("V-7.12.0", () => {
   check(A, "the LUT prints once given", C.statutoryLine(st.EXPORTER).includes("LUT No. AD27X DT 01.04.2026"));
 });
 
-// 10 · V-7.13.1 — the supplier PO without its blank column, the shipment
+// 10 · V-7.13.0 — the supplier PO without its blank column, the shipment
 // details on the custom invoice and the packing lists, the declaration signed
-group("V-7.13.1", () => {
-  const A = "V-7.13.1";
+group("V-7.13.0", () => {
+  const A = "V-7.13.0";
   // 6 · only the print area (A:G) is drawn: no blank column H down the right.
   const letter = (html("6", orderCtx712).match(/<div class="xlsheet letter-xl"[\s\S]*?<\/colgroup>/) || [""])[0];
   // A:G, and A:H for Oswin, whose description is split into SIZE and LENGTH.
@@ -677,7 +682,7 @@ group("V-7.13.1", () => {
   check(A, "6's grid is the width of the sheet", /<table class="xl"[^>]*width:718px/.test(html("6", orderCtx712)));
 
   // The shipment details as typed on Pre-Shipment Reports → Shipment details.
-  // `vessel` is the line saved before V-7.13.1, without the word VOYAGE.
+  // `vessel` is the line saved before V-7.13.0, without the word VOYAGE.
   const typed = (extra = {}) => ctxOf({ ...D, invoices: D.invoices.map((i) => (i.invoice_no === "DEMO/2" ? { ...i, ship: { ...i.ship,
     blNo: "SFPM2605165498", blDate: "2026-05-19", shipName: "CAPE SYROS", voyage: "092E", vessel: "CAPE SYROS 092E", ...extra } } : i)) });
   const sc = typed({ otherRef: "S/O 4471" });
@@ -706,6 +711,63 @@ group("V-7.13.1", () => {
     check(A, `${no}: the scan says who signs — the typed lines give way`, !t.includes("PROPRIETOR") && !t.includes("FOR JAIKVIN GLOBAL"));
     check(A, `${no}: the date is still typed`, /Date: 01\.06\.2026/.test(t));
   });
+
+  /* 18 · every column of the goods frame ruled straight down, as their sheet
+     (Numbering/18) and our own Excel copy rule it. */
+  ["18", "air-18"].forEach((key) => {
+    // The invoice's own pages — not the annexure after them, ruled as a list.
+    const h = (key === "18" ? html("18") : html("18", airCtx)).split('class="wb ci annx"')[0];
+    const rowsOf = (cls) => h.match(new RegExp(`<tr class="${cls}">[\\s\\S]*?</tr>`, "g")) || [];
+    const under = (h.match(/<tr>(?:(?!<tr)[\s\S])*?CONTAINING[\s\S]*?<\/tr>\s*<tr>[\s\S]*?<\/tr>\s*<tr>[\s\S]*?<\/tr>/) || [""])[0];
+    const tds = under.match(/<td[^>]*>/g) || [];
+    check(A, `${key}: the three lines under the headings are ruled down every column`,
+      tds.length === 6 + 7 + 8 && tds.every((t) => /class="[^"]*\blr\b/.test(t)), `${tds.length} cells`);
+    check(A, `${key}: no family heading or CODE row merges the columns beside it`,
+      ![...rowsOf("gd"), ...rowsOf("ln")].some((r) => /<td colspan="\d+">&nbsp;<\/td>/.test(r)));
+    check(A, `${key}: the marks column is never ruled across`,
+      [...rowsOf("gd"), ...rowsOf("ln")].every((r) => /^<tr class="(?:gd|ln)"><td class="[^"]*\bv\b/.test(r)));
+    check(A, `${key}: nothing ruled down the left of the goods' description`, /<td colspan="4" class="lt0">PLASTIC/.test(h));
+  });
+  /* 18 · 31 · the frame closed over the letterhead: the block carries its own
+     top rule, and the rule under INVOICE is not taken off by the title's nb. */
+  [["18", html("18")], ["air-18", html("18", airCtx)], ["31", html("31")]].forEach(([key, h]) => {
+    check(A, `${key}: the letterhead is ruled across its top`, /<td class="lhead lt" rowspan="6" colspan="5">/.test(h));
+  });
+  check(A, "the rule under a title over the frame survives its nb", /table\.ci \.nb\.bb \{ border-bottom: 1px solid #000 !important; \}/.test(fs.readFileSync(path.join(ROOT, "src/lib/download.js"), "utf8")));
+
+  /* 10 · the entry form on their sheet's grid: one table of thirteen columns,
+     every box on the same edges, the state after the pincode with a bar. */
+  const h10 = html("10"), t10 = text(h10);
+  check(A, "10: each bill is one grid of thirteen columns", (h10.match(/<div class="ew"><table><colgroup>(?:<col [^>]*>){13}<\/colgroup>/g) || []).length === 2);
+  check(A, "10: the pincode and its state in one box, a bar between", /396210 \| DAMAN AND DADRA &amp; NAGAR HAVELI/.test(h10) && /410206 \| MAHARASHTRA/.test(h10));
+  check(A, "10: the figures typed without separators, as their format keys them", /112790\.00/.test(t10) && /20302\.00/.test(t10) && /133092\.00/.test(t10));
+  // 29 · a bill for each supplier, each from its own gate.
+  const h29 = html("29");
+  check(A, "29: a bill for each supplier", (h29.match(/e-Way Bill/g) || []).length === 2 && (h29.match(/class="pgbrk"/g) || []).length === 1);
+  check(A, "29: each bill's despatch point is its own factory", /OSWIN PLASTICS PVT LTD/i.test(text(h29)) && /HANSA POLYMERS/i.test(text(h29)));
+  check(A, "29: the Excel has a sheet for each", parts("29").flatMap((p) => p.sheets || [p.sheet]).length === 2);
+  // 25 · IGST to the rupee line by line, so its total is the customs invoice's.
+  const gst18 = C.L(ctx).reduce((n, r) => n + Math.round(r.fobTotal * C.exRate(ctx) * C.gstFor(ctx, r.it, r.supId)), 0);
+  const t25 = text(html("25"));
+  check(A, "25: IGST totals what 18 charges", t25.includes(C.num(gst18)), `expected ${C.num(gst18)}`);
+  check(A, "25: no made-up IRN or Ack No", !/5049ef43|122632432448548/.test(t25));
+  // 30 · the line after the packages left blank; the amount ruled alone and the terms after it.
+  const h30 = html("30"), t30s = text(h30);
+  check(A, "30: nothing typed after Packages", />Packages<\/td><td class="eb" colspan="9">&nbsp;<\/td>/.test(h30));
+  check(A, "30: for US$ <amount> FOB MUMBAI, the terms not underlined", />for US\$<\/td><td class="eb fl">[\d,.]+<\/td><td colspan="4">FOB MUMBAI<\/td>/.test(h30));
+  check(A, "30: more than one order — the orders get a second ruled line", (h30.match(/<td class="eb" colspan="13">/g) || []).length === 2 && t30s.includes("Your PO Nos"));
+  // No grey on any paper, in any of its forms (12, 26, 28 had it).
+  const css = fs.readFileSync(path.join(ROOT, "src/lib/download.js"), "utf8") + docs.PREVIEW_CSS;
+  check(A, "no grey ground or band in the print or preview styles", !/background:\s*#(?:bfbfbf|c0c0c0)/i.test(css));
+  const greyCells = Object.keys(docs.DOC_META).filter((no) => M.docInMode(no, "water")).filter((no) => {
+    try { return parts(no).flatMap((p) => p.sheets || (p.sheet ? [p.sheet] : [])).some((sh) => (sh.rows || []).some((r) => (r || []).some((c) => c && c.s && c.s.fill === "grey"))); } catch { return false; }
+  });
+  check(A, "no Excel copy fills a cell grey", !greyCells.length, greyCells.join(", "));
+  // 23 · the answers over the list typed plain, each on its own line.
+  const h23 = html("23");
+  check(A, "23: invoice, packages and port typed plain and underlined",
+    /<td class="eb fv">DEMO\/2 DT 01\.06\.2026<\/td>/.test(h23) && /<td class="eb fc fv">57 Pkgs<\/td>/.test(h23)
+    && /<td class="eb fv" colspan="2">FREMANTLE<\/td>/.test(h23), (h23.match(/<td[^>]*>DEMO\/2 DT[^<]*<\/td>/) || [""])[0]);
 });
 
 /* ---- write the papers out ---------------------------------------------------- */
@@ -728,7 +790,7 @@ const AUDIT = `<script>addEventListener("load", () => setTimeout(() => {
     const edge = jd.getBoundingClientRect().right - Math.min(6, parseFloat(getComputedStyle(jd).paddingRight) || 0);
     jd.querySelectorAll("table").forEach((t) => { const r = t.getBoundingClientRect(); if (r.right > edge + 2) out.push("runs off the paper: a table " + Math.round(r.right - edge) + "px past the margin"); });
     /* Not stood against the left margin with the room left over down the
-       right (V-7.13.1): the outer tables are as far in from the right as from
+       right (V-7.13.0): the outer tables are as far in from the right as from
        the left, give or take 12 mm. */
     if (!preview) {
       const cs = getComputedStyle(jd), box = jd.getBoundingClientRect();
@@ -755,6 +817,8 @@ const AIR_NOS = ["10", "11", "14", "16A", "17", "18", "19", "21", "22", "26A", "
 const written = [];
 for (const [no, c, tag] of [...NOS.map((n) => [n, docs.isPoDoc(n) ? orderCtx : ctx, ""]), ...AIR_NOS.map((n) => [n, airCtx, "air-"])]) {
   const key = `${tag}${no}`;
+  // ONLY=10,air-18 lays out just those papers, for a quick look while working on them.
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(key)) continue;
   let ps;
   try { ps = parts(no, c); } catch (e) { check("Renders", `doc ${key} renders`, false, e.message); continue; }
   check("Renders", `doc ${key} renders`, ps.length && ps.every((p) => p.html && p.html.length > 200));
@@ -765,6 +829,9 @@ for (const [no, c, tag] of [...NOS.map((n) => [n, docs.isPoDoc(n) ? orderCtx : c
   fs.writeFileSync(path.join(OUT, `print-${key}.html`), `<!doctype html><html><head><meta charset="utf-8"><title>${key} · ${docs.DOC_META[no]} — PDF</title>
     <style>@page { size: A4 ${orient}; margin: 0; }${PRINT}</style></head>
     <body>${ps.map((p) => `<div class="jg-doc">${p.html}</div>`).join("")}<script>window.__orient="${orient}"</script>${FIT}${AUDIT}</body></html>`);
+  // The Excel copy beside them, to open or convert alongside the PDF.
+  const books = ps.flatMap((p) => p.sheets || (p.sheet ? [p.sheet] : []));
+  if (books.length) fs.writeFileSync(path.join(OUT, `sheet-${key}.xlsx`), Buffer.from(await XL.buildXLSX({ sheets: books }).arrayBuffer()));
   written.push({ no: key, doc: no, orient, c });
 }
 
@@ -789,7 +856,12 @@ if (!chrome) {
     if (fs.existsSync(pdf)) {
       const n = pdfPages(pdf);
       written.find((x) => x.no === no).pages = n;
-      if (["13", "14", "15", "16", "21", "22", "23", "24", "26", "27", "29", "air-14", "air-16A", "air-21", "air-22", "air-26A"].includes(no)) check("Layout · PDF", `doc ${no}: one A4 page`, n === 1, `${n} page(s)`);
+      if (["13", "14", "15", "16", "21", "22", "23", "24", "26", "27", "air-14", "air-16A", "air-21", "air-22", "air-26A"].includes(no)) check("Layout · PDF", `doc ${no}: one A4 page`, n === 1, `${n} page(s)`);
+      // 10 and 29 · a bill for each supplier, each on a page of its own (V-7.13.0).
+      if (["10", "29"].includes(no)) {
+        const sups = new Set(C.L(written.find((x) => x.no === no).c).map((r) => r.supId)).size;
+        check("Layout · PDF", `doc ${no}: one page for each of the ${sups} suppliers`, n === sups, `${n} page(s)`);
+      }
     }
   }
 }

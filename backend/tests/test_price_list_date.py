@@ -94,7 +94,7 @@ class YourRef(Prices):
         self.ok(self.client.post(f"/api/prices/revisions/{out['revision']}/withdraw"))
         self.assertEqual(self.refs(), [])
 
-    # ---- V-7.13.1: the price list's own save (Other Reports → Price list) ----
+    # ---- V-7.13.0: the price list's own save (Other Reports → Price list) ----
     def unified(self, rows, your_ref):
         return self.ok(self.client.post(f"/api/prices/unified/{self.buyer['id']}",
                                          json={"effective": "2026-10-01", "your_ref": your_ref, "rows": rows}))

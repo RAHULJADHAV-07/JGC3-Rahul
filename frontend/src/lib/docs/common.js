@@ -1479,198 +1479,158 @@ export function ewItems(arr) {
     }));
 }
 
-export function eway10Block(ctx, sid, arr) {
-  const sp = supFor(ctx, sid);
-  const tr = transportInfo(ctx, sid);
-  const qty = sum(arr, "pieces");
-  const taxable = sum(arr, "valTotal");
-  const tax = supplierTax(ctx, sid);
-  const rateOf = (name) => tax.heads.find((h) => h.name === name)?.rate || 0;
-  /* The tax is keyed in to the whole rupee, as both their e-way formats round
-     it (₹7,278.00 on ₹40,432.50 at 18%). */
-  const cut = (name) => Math.round(taxable * rateOf(name));
-  const cgst = cut("CGST"), sgst = cut("SGST"), igst = cut("IGST");
-  const [sAddr1, sAddr2] = ewAddr(sp.addr);
-  const money = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const box = (v, cls = "") => `<td class="fld ${cls}">${v === "" ? "&nbsp;" : v}</td>`;
-  const ph = (v) => `<td class="fld ph">${esc(v)}</td>`;
+/* The form on their own sheet's grid (Numbering/10-E Way Bill - Format, V-7.13.0).
+   Every box on it lines up under the thirteen options of the transaction band:
+   the document boxes, the parties, the items, the totals, the transport and
+   part B all start and end on those same column edges. So the form is one
+   description here, a run at a time, and the page, the print and the worksheet
+   are all laid out from it. Before, the page drew each band as a table of its
+   own, and the boxes found their own widths and stopped lining up.
 
-  const party = (title, right, name, gstin, state, addr1, addr2, place, pin, pinState) => `
-      <tr><td class="hd" colspan="2">${title}</td><td class="hd" colspan="3">${right}</td></tr>
-      <tr><td class="lbl">Name</td>${box(esc(name))}<td class="lbl">Address</td>${box(esc(addr1), "wide")}<td></td></tr>
-      <tr><td class="lbl">GSTIN</td>${box(esc(gstin))}<td class="lbl"></td>${box(esc(addr2), "wide")}<td></td></tr>
-      <tr><td class="lbl">State</td>${box(esc(state))}<td class="lbl">Place</td>${box(esc(place), "wide")}<td></td></tr>
-      <tr><td></td><td></td><td class="lbl">Pincode</td>${box(esc(pin))}${box(esc(pinState), "c")}</tr>`;
+   A spec is the edges to rule ("lrtb", or "-" for none), then what the run is
+   set in: "b" bold, "i" italic, "g" grey (what the operator still keys in),
+   "c" / "r" where it is not set left, "w" wrapped. A fourth element carries the
+   cell's figure for the sheet: { n: value, fmt } or { f: formula }. */
+export const EW10_W = [17.1, 9.5, 7.7, 14.6, 8.4, 7.2, 10, 8, 9.2, 9.2, 9.2, 6, 9.6];
 
-  return `<div class="ew">
-    <table class="ewtop"><tr><td class="b">EWAY BILL FORMAT</td>
-      <td class="c">E - WAY BILL SYSTEM<br>e - WayBill Entry Form</td></tr></table>
+const EW10_ALIGN = { c: "center", r: "right", l: "left" };
 
-    <div class="lbl">Transaction details</div>
-    <table class="ewband"><tr>
-      <td class="b">Transaction&nbsp; Type</td><td class="i">Outward</td><td class="i on">Inward</td>
-      <td class="b">Sub Type</td><td class="i on">Supply</td><td class="i">Export</td><td class="i">Job Work</td>
-      <td class="i">SKD / CKD</td><td class="i">Recipient Not Known</td><td class="i">For Own Use</td>
-      <td class="i">Exhibition Or Fairs</td><td class="i">Line Sales</td><td class="i">Others</td></tr></table>
-
-    <table class="ewline"><tr>
-      <td class="lbl">Document Type</td>${ph("Tax Invoice")}
-      <td class="lbl">Document No</td>${ph("Your Tax Invoice No")}
-      <td class="lbl">Document Date</td>${ph("Your Tax Invoice Date")}</tr></table>
-
-    <table class="ewgrid">
-      ${party("Bill From", "Despatch From", sp.name, sp.gstin, sp.state || "DAMAN AND DIU",
-    sAddr1, sAddr2, sp.place, sp.pin, sp.state || "DAMAN AND DIU")}
-      <tr class="gap"><td colspan="5"></td></tr>
-      ${party("Bill To", "Ship To", ctx.EXPORTER.name, ctx.EXPORTER.gstin, "MAHARASHTRA",
-    ewShipTo(ctx).name, ewShipTo(ctx).addr, ewShipTo(ctx).place, ewShipTo(ctx).pin, ewShipTo(ctx).state)}
-    </table>
-
-    <div class="lbl">Item Details</div>
-    <table class="ewitems">
-      <tr class="hd"><td>Product Name</td><td>Descripton</td><td>HSN</td><td>Quantity</td><td>Unit</td>
-        <td>Value/Taxable<br>Value(RS)</td><td colspan="4">Tax Rate (C+S+I+C)</td></tr>
-      ${ewItems(arr).map((g) => `<tr>${box(esc(g.name))}${box(esc(g.name))}${box(esc(g.hsn), "c")}${box(g.qty, "c")}${box("PCS", "c")}
-        ${box(money(g.value), "c")}${box(money(rateOf("CGST") * 100), "c")}${box(money(rateOf("SGST") * 100), "c")}${box(money(rateOf("IGST") * 100), "c")}${box("0.00", "c")}</tr>`).join("")}
-    </table>
-
-    <table class="ewtot">
-      <tr class="hd"><td>Total Amt / Taxable Amt</td><td>CGST Amount</td><td>SGST Amount</td>
-        <td>IGST Amount</td><td>CESS Amount</td><td>Total Inv . Value</td></tr>
-      <tr>${box(money(taxable), "c")}${box(money(cgst), "c")}${box(money(sgst), "c")}
-        ${box(money(igst), "c")}${box("0.00", "c")}${box(money(taxable + cgst + sgst + igst), "c")}</tr>
-    </table>
-
-    <div class="lbl">Transportation Details</div>
-    <table class="ewline"><tr>
-      <td class="lbl">Transpoter Name</td>${box(esc(tr.name === "—" ? "" : tr.name), "c")}
-      <td class="lbl">Transpoter ID</td>${box(esc(tr.transportId || ""), "c")}
-      <td class="lbl">Approximate Distance (inKM)</td>${box("", "c")}</tr></table>
-
-    <div class="lbl">PART - B</div>
-    <table class="ewpart">
-      <tr><td class="lbl">Mode</td><td class="fld c on">Road</td><td class="fld c">Rail</td><td class="fld c">Air</td><td class="fld c">Ship</td></tr>
-      <tr><td class="lbl">Vehicle Type</td><td class="fld c on">Regular</td><td class="fld c" colspan="3">Over Dimensional Cargo</td></tr>
-      <tr><td class="lbl">Vehicle No</td>${tr.veh && tr.veh !== "—"
-    ? `<td class="fld c" colspan="4">${esc(tr.veh)}</td>`
-    : `<td class="fld c ph" colspan="4">Please give the Truck Number Here</td>`}</tr>
-      <tr><td class="lbl">Transpoter Doc. No &amp; Date</td><td class="fld c ph" colspan="2">LR Number</td>
-        <td class="fld c ph" colspan="2">LR Date</td></tr>
-    </table>
-  </div>`;
+export function ew10Style(spec) {
+  const [edges, ...flags] = String(spec).split(" ");
+  const align = flags.map((f) => EW10_ALIGN[f]).find(Boolean);
+  const font = flags.includes("b") ? "calb" : flags.includes("i") ? "cali" : flags.includes("g") ? "calgy" : "cal";
+  return {
+    font, border: edges === "-" ? false : edges, valign: "center",
+    ...(flags.includes("w") ? { wrap: true } : {}),
+    ...(align ? { align } : {}),
+  };
 }
 
-/* The same form as a worksheet. Thirteen columns carry every band of it: the
-   thirteen transaction-type options set the grid, and each of the other bands
-   is a run of merged cells across the same thirteen — which is what keeps the
-   boxes under one another instead of each table finding its own edges.
+export function ew10Class(spec) {
+  const [edges, ...flags] = String(spec).split(" ");
+  return [...(edges === "-" ? [] : [...edges].map((e) => `e${e}`)), ...flags.map((f) => `f${f}`)].join(" ");
+}
 
-   The figures are live: the item's taxable value drives the IGST and the
-   invoice total, so an operator who corrects a quantity or a value in the
-   sheet before keying it in sees the tax follow.                            */
-export const EW = {                                     // the form's own styles
-  b: { font: "refb", border: false, valign: "center" },
-  lbl: { font: "ref", border: false, valign: "center" },
-  lblW: { font: "ref", border: false, valign: "center", wrap: true },
-  hd: { font: "ref", border: false, valign: "bottom" },
-  hdC: { font: "ref", border: false, align: "center", valign: "bottom", wrap: true },
-  sys: { font: "ref", border: false, align: "center", valign: "center" },
-  fld: { font: "ref", border: "box", valign: "center", wrap: true },
-  fldC: { font: "ref", border: "box", align: "center", valign: "center", wrap: true },
-  ph: { font: "refgy", border: "box", valign: "center", wrap: true },
-  phC: { font: "refgy", border: "box", align: "center", valign: "center", wrap: true },
-  num: { font: "ref", border: "box", align: "center", valign: "center", fmt: "int" },
-  money: { font: "ref", border: "box", align: "center", valign: "center", fmt: "num" },
-  bandB: { font: "refb", border: "tb", align: "center", valign: "center", wrap: true },
-  bandI: { font: "refi", border: "tb", align: "center", valign: "center", wrap: true },
-  bandOn: { font: "refb", border: "tb", align: "center", valign: "center", wrap: true },
-  optOn: { font: "refb", border: "box", align: "center", valign: "center" },
-  opt: { font: "refi", border: "box", align: "center", valign: "center" },
-};
-
-export function eway10Sheet(ctx, sid, arr) {
+export function ew10Rows(ctx, sid, arr) {
   const sp = supFor(ctx, sid);
   const tr = transportInfo(ctx, sid);
-  const [sAddr1, sAddr2] = ewAddr(sp.addr);
   const tax = supplierTax(ctx, sid);
-  const ratePc = (name) => Number(((tax.heads.find((h) => h.name === name)?.rate || 0) * 100).toFixed(2));
-  const G = formGrid(13);
-  const { row, gap } = G;
-  const cell = (v, s, extra) => [1, { v, s, ...extra }];
-  const run = (span, v, s, extra) => [span, { v, s, ...extra }];
+  const rate = (name) => tax.heads.find((h) => h.name === name)?.rate || 0;
+  const items = ewItems(arr);
+  const taxable = items.reduce((a, g) => a + g.value, 0);
+  /* The tax is keyed in to the whole rupee, as both their e-way formats round
+     it (₹169883.00 on ₹943795.30 at 18%). */
+  const cut = (name) => Math.round(taxable * rate(name));
+  const cgst = cut("CGST"), sgst = cut("SGST"), igst = cut("IGST");
+  const [sAddr1, sAddr2] = ewAddr(sp.addr);
+  const to = ewShipTo(ctx);
+  const up = (v) => String(v || "").toUpperCase();
+  const R = (h, ...cells) => ({ h, cells });
+  const GAP = R(15, [13, "", "-"]);
+  const box = "lrtb";
+  const fig = (n, fmt = "dec2") => ({ n: Number(n) || 0, fmt });
 
-  /* Bill From / Bill To — label, box, label, box, and the state at the right,
-     the five fields the portal puts on each of these lines. */
-  const party = (title, right, p) => {
-    row([run(5, title, EW.hd), run(8, right, EW.hd)]);
-    row([run(2, "Name", EW.lbl), run(3, p.name, EW.fld), run(1, "Address", EW.lbl), run(5, p.addr1, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "GSTIN", EW.lbl), run(3, p.gstin, EW.fld), run(1, "", EW.lbl), run(5, p.addr2, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "State", EW.lbl), run(3, p.state, EW.fld), run(1, "Place", EW.lbl), run(5, p.place, EW.fld), run(2, "", EW.lbl)]);
-    row([run(2, "", EW.lbl), run(3, "", EW.lbl), run(1, "Pincode", EW.lbl), run(5, p.pin, EW.fld), run(2, p.pinState, EW.fldC)]);
+  /* Bill From / Bill To on the left, Despatch From / Ship To on the right; the
+     pincode and its state share one box, the state after a bar (V-7.13.0). */
+  const party = (title, right, p) => [
+    R(15, [6, title, "-"], [7, right, "-"]),
+    R(15, [1, "Name", "-"], [5, p.name, box], [2, "Address", "- r"], [5, p.addr1, box]),
+    R(15, [1, "GSTIN", "-"], [5, p.gstin, box], [2, "", "-"], [5, p.addr2, box]),
+    R(15, [1, "State", "-"], [5, up(p.state), box], [2, "Place", "- r"], [5, p.place, box]),
+    R(15, [6, "", "-"], [2, "Pincode", "- r"], [5, [p.pin, up(p.state)].filter(Boolean).join(" | "), box]),
+  ];
+  // The band: the transaction type in one box, the sub type in the other.
+  const band = (v, at, on) => {
+    const edge = at === 0 || at === 3 ? "ltb" : at === 2 || at === 12 ? "rtb" : "tb";
+    return [1, v, `${edge} ${at === 0 ? "b" : at === 3 ? "b c" : on ? "b c w" : "i c w"}`];
   };
-
-  row([run(4, "EWAY BILL FORMAT", EW.b), run(3, "", EW.lbl), run(6, "E - WAY BILL SYSTEM", EW.sys)]);
-  row([run(7, "", EW.lbl), run(6, "e - WayBill Entry Form", EW.sys)]);
-  gap();
-  row([run(4, "Transaction details", EW.lbl)]);
-  row([cell("Transaction  Type", EW.bandB), cell("Outward", EW.bandI), cell("Inward", EW.bandOn),
-    cell("Sub Type", EW.bandB), cell("Supply", EW.bandOn), cell("Export", EW.bandI), cell("Job Work", EW.bandI),
-    cell("SKD / CKD", EW.bandI), cell("Recipient Not Known", EW.bandI), cell("For Own Use", EW.bandI),
-    cell("Exhibition Or Fairs", EW.bandI), cell("Line Sales", EW.bandI), cell("Others", EW.bandI)]);
-  gap();
-  row([run(2, "Document Type", EW.lbl), run(3, "Tax Invoice", EW.ph),
-    run(2, "Document No", EW.lbl), run(2, "Your Tax Invoice No", EW.ph),
-    run(2, "Document Date", EW.lbl), run(2, "Your Tax Invoice Date", EW.ph)]);
-  gap();
-
-  party("Bill From", "Despatch From", {
-    name: sp.name || "", gstin: sp.gstin || "", state: sp.state || "DAMAN AND DIU",
-    addr1: sAddr1, addr2: sAddr2, place: sp.place || "", pin: sp.pin || "", pinState: sp.state || "DAMAN AND DIU",
-  });
-  gap(9);
-  party("Bill To", "Ship To", {
-    name: ctx.EXPORTER.name, gstin: ctx.EXPORTER.gstin, state: "MAHARASHTRA",
-    addr1: ewShipTo(ctx).name, addr2: ewShipTo(ctx).addr, place: ewShipTo(ctx).place,
-    pin: ewShipTo(ctx).pin, pinState: ewShipTo(ctx).state,
-  });
-  gap();
-
-  row([run(4, "Item Details", EW.lbl)]);
-  row([run(2, "Product Name", EW.hdC), run(2, "Descripton", EW.hdC), run(1, "HSN", EW.hdC),
-    run(1, "Quantity", EW.hdC), run(1, "Unit", EW.hdC), run(2, "Value/Taxable\nValue(RS)", EW.hdC),
-    run(4, "Tax Rate (C+S+I+C)", EW.hdC)], 26);
-  const item = G.at() + 1;
-  ewItems(arr).forEach((g) => row([run(2, g.name, EW.fld), run(2, g.name, EW.fld), run(1, g.hsn, EW.fldC, { t: "s" }),
-    run(1, g.qty, EW.num, { t: "n" }), run(1, "PCS", EW.fldC),
-    run(2, g.value, EW.money, { t: "n" }),
-    run(1, ratePc("CGST"), EW.money, { t: "n" }), run(1, ratePc("SGST"), EW.money, { t: "n" }),
-    run(1, ratePc("IGST"), EW.money, { t: "n" }), run(1, 0, EW.money, { t: "n" })], 25.5));
-  const itemEnd = G.at();
-  // The bill's taxable value is every item line's; the tax is worked on it whole.
-  const val = `SUM(H${item}:H${itemEnd})`;
-  gap();
-
-  row([run(3, "Total Amt / Taxable Amt", EW.hdC), run(2, "CGST Amount", EW.hdC), run(2, "SGST Amount", EW.hdC),
-    run(2, "IGST Amount", EW.hdC), run(2, "CESS Amount", EW.hdC), run(2, "Total Inv . Value", EW.hdC)]);
-  const tot = G.at() + 1;
-  row([[3, { f: val, s: EW.money }],
-    [2, { f: `ROUND(${val}*J${item}/100,0)`, s: EW.money }], [2, { f: `ROUND(${val}*K${item}/100,0)`, s: EW.money }],
-    [2, { f: `ROUND(${val}*L${item}/100,0)`, s: EW.money }], run(2, 0, EW.money, { t: "n" }),
-    [2, { f: `A${tot}+D${tot}+F${tot}+H${tot}+J${tot}`, s: EW.money }]]);
-  gap();
-
-  row([run(4, "Transportation Details", EW.lbl)]);
-  row([run(2, "Transpoter Name", EW.lbl), run(3, tr.name === "—" ? "" : tr.name, EW.fldC),
-    run(2, "Transpoter ID", EW.lbl), run(2, tr.transportId || "", EW.fldC),
-    run(2, "Approximate Distance (inKM)", EW.lblW), run(2, "", EW.fldC)]);
-  gap();
-
-  row([run(4, "PART - B", EW.lbl)]);
-  row([run(3, "Mode", EW.lbl), run(3, "Road", EW.optOn), run(3, "Rail", EW.opt), run(2, "Air", EW.opt), run(2, "Ship", EW.opt)]);
-  row([run(3, "Vehicle Type", EW.lbl), run(3, "Regular", EW.optOn), run(7, "Over Dimensional Cargo", EW.opt)]);
+  const opts = [["Transaction  Type"], ["Outward"], ["Inward", 1], ["Sub Type"], ["Supply", 1], ["Export"],
+    ["Job Work"], ["SKD / CKD"], ["Recipient Not Known"], ["For Own Use"], ["Exhibition Or Fairs"],
+    ["Line Sales"], ["Others"]];
   const veh = tr.veh && tr.veh !== "—";
-  row([run(3, "Vehicle No", EW.lbl), run(10, veh ? tr.veh : "Please give the Truck Number Here", veh ? EW.fldC : EW.phC)]);
-  row([run(3, "Transpoter Doc. No & Date", EW.lbl), run(5, "LR Number", EW.phC), run(5, "LR Date", EW.phC)]);
+
+  return [
+    R(15, [4, "EWAY BILL FORMAT", "- b"], [1, "", "-"], [5, "E - WAY BILL SYSTEM", "- c"]),
+    R(15, [5, "", "-"], [5, "e - WayBill Entry Form", "- c"]),
+    R(15, [4, "Transaction details", "-"]),
+    R(48, ...opts.map(([v, on], i) => band(v, i, on))),
+    R(12, [13, "", "-"]),
+    R(18, [1, "Document Type", "-"], [2, "Tax Invoice", `${box} g c`], [1, "Document No", "-"],
+      [3, "Your Tax Invoice No", `${box} g c`], [2, "Document Date", "-"],
+      [4, "Your Tax Invoice Date", `${box} g c`]),
+    R(12, [13, "", "-"]),
+    ...party("Bill From", "Despatch From", {
+      name: sp.name || "", gstin: sp.gstin || "", state: sp.state || "DAMAN AND DIU",
+      addr1: sAddr1, addr2: sAddr2, place: sp.place || "", pin: sp.pin || "",
+    }),
+    GAP,
+    ...party("Bill To", "Ship To", {
+      name: ctx.EXPORTER.name, gstin: ctx.EXPORTER.gstin, state: "MAHARASHTRA",
+      addr1: to.name, addr2: to.addr, place: to.place, pin: to.pin,
+    }),
+    GAP,
+    R(15, [4, "Item Details", "-"]),
+    R(32, [1, "Product Name", "-"], [2, "Descripton", "- c"], [1, "HSN", "- c"], [2, "Quantity", "- c"],
+      [1, "Unit", "- c"], [2, "Value/Taxable Value(RS)", "- c w"], [4, "Tax Rate (C+S+I+C)", "- c"]),
+    ...items.map((g) => R(g.name.length > 14 ? 30 : 16, [1, g.name, `${box} w`], [2, g.name, `${box} w`],
+      [1, g.hsn, `${box} c`], [2, String(g.qty), `${box} c`, fig(g.qty, "int0")], [1, "PCS", `${box} c`],
+      [2, g.value.toFixed(2), `${box} c`, fig(g.value)],
+      ...["CGST", "SGST", "IGST"].map((h) => [1, (rate(h) * 100).toFixed(2), `${box} c`, fig(rate(h) * 100)]),
+      [1, "0.00", `${box} c`, fig(0)])),
+    GAP,
+    R(15, [3, "Total Amt / Taxable Amt", "- c"], [2, "CGST Amount", "- c"], [2, "SGST Amount", "- c"],
+      [2, "IGST Amount", "- c"], [2, "CESS Amount", "- c"], [2, "Total Inv . Value", "- c"]),
+    R(16, [3, taxable.toFixed(2), `${box} c`, { tot: "val" }], [2, cgst.toFixed(2), `${box} c`, { tot: "CGST" }],
+      [2, sgst.toFixed(2), `${box} c`, { tot: "SGST" }], [2, igst.toFixed(2), `${box} c`, { tot: "IGST" }],
+      [2, "0.00", `${box} c`, fig(0)], [2, (taxable + cgst + sgst + igst).toFixed(2), `${box} c`, { tot: "inv" }]),
+    GAP,
+    R(15, [4, "Transportation Details", "-"]),
+    R(18, [2, "Transpoter Name", "-"], [2, tr.name === "—" ? "" : tr.name || "", `${box} c w`],
+      [2, "Transpoter ID", "- c"], [2, tr.transportId || "", `${box} c`],
+      [3, "Approximate Distance (inKM)", "- c"], [2, "", `${box} c`]),
+    GAP,
+    R(15, [4, "PART - B", "-"]),
+    R(16, [2, "", "-"], [2, "Mode", "-"], [1, "Road", `${box} c b`], [1, "Rail", `${box} c`],
+      [1, "Air", `${box} c`], [1, "Ship", `${box} c`]),
+    R(16, [2, "", "-"], [2, "Vehicle Type", "-"], [1, "Regular", `${box} c b`],
+      [3, "Over Dimensional Cargo", `${box} c`]),
+    R(16, [2, "", "-"], [2, "Vehicle No", "-"],
+      [4, veh ? tr.veh : "Please give the Truck Number Here", `${box} c${veh ? "" : " g"}`]),
+    R(16, [2, "", "-"], [2, "Transpoter Doc. No & Date", "-"], [2, "LR Number", `${box} c g`],
+      [2, "LR Date", `${box} c g`]),
+  ];
+}
+
+export function eway10Block(ctx, sid, arr) {
+  const total = EW10_W.reduce((a, x) => a + x, 0);
+  const colg = EW10_W.map((x) => `<col style="width:${((x / total) * 100).toFixed(3)}%">`).join("");
+  const body = ew10Rows(ctx, sid, arr).map((r) => `<tr style="height:calc(var(--ewpt) * ${r.h})">${r.cells.map(([span, v, spec]) => {
+    const cls = ew10Class(spec);
+    return `<td${cls ? ` class="${cls}"` : ""}${span > 1 ? ` colspan="${span}"` : ""}>${esc(v) || "&nbsp;"}</td>`;
+  }).join("")}</tr>`).join("");
+  return `<div class="ew"><table><colgroup>${colg}</colgroup>${body}</table></div>`;
+}
+
+/* The same form as a worksheet, from the same rows. The figures are live: the
+   items' taxable value drives the tax and the invoice total, so an operator who
+   corrects a quantity or a value before keying it in sees the tax follow. */
+export function eway10Sheet(ctx, sid, arr) {
+  const G = formGrid(13);
+  const rows = ew10Rows(ctx, sid, arr);
+  // Where the item lines sit, for the totals' formulas: the value is column H,
+  // the CGST / SGST / IGST rates J, K and L.
+  const first = rows.findIndex((r) => r.cells[0][1] === "Product Name") + 2;
+  const last = rows.findIndex((r) => r.cells[0][1] === "Total Amt / Taxable Amt") - 1;
+  const val = `SUM(H${first}:H${last})`;
+  const tot = rows.findIndex((r) => r.cells[0][3]?.tot) + 1;
+  const formula = { val, CGST: `ROUND(${val}*J${first}/100,0)`, SGST: `ROUND(${val}*K${first}/100,0)`,
+    IGST: `ROUND(${val}*L${first}/100,0)`, inv: `A${tot}+D${tot}+F${tot}+H${tot}+J${tot}` };
+  rows.forEach((r) => G.row(r.cells.map(([span, v, spec, x]) => {
+    const s = ew10Style(spec);
+    if (x?.tot) return [span, { f: formula[x.tot], s: { ...s, fmt: "dec2" } }];
+    if (x && "n" in x) return [span, { v: x.n, t: "n", s: { ...s, fmt: x.fmt } }];
+    return [span, { v, s, ...(/^\d+$/.test(v) ? { t: "s" } : {}) }];
+  }), r.h));
 
   // One supplier's bill is one page, as the preview prints it.
   return oneIfClose(fitSheet({
@@ -1678,12 +1638,13 @@ export function eway10Sheet(ctx, sid, arr) {
     rows: G.rows,
     merges: G.merges,
     heights: G.heights,
-    widths: [12, 10, 10, 10, 10, 12, 10, 10, 12, 12, 12, 10, 12],
+    widths: EW10_W,
     defaultRowHeight: 15,
-    colStyle: { font: "ref", border: false, valign: "center" },
+    colStyle: { font: "cal", border: false, valign: "center" },
     page: {
-      paper: 9, orientation: "landscape", fit: true, fitH: 0,
-      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+      // A bill to a page, as their format prints.
+      paper: 9, orientation: "landscape", fit: true, fitW: 1, fitH: 1,
+      margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
     },
   }, { widen: false }));
 }
@@ -2528,22 +2489,24 @@ export const ACC = '_ * #,##0.00_ ;_ * \\-#,##0.00_ ;_ * "-"??_ ;_ @_ ';
    balance off it, so it stays a cell the client can overwrite for a 40ft. */
 export const CONTAINER_CBM = 29;
 
+/* No grey ground on any paper (V-7.13.0): the bands are bold on white, and the
+   "g" a 26 or 28 spec still carries marks where their sheets had one. */
 export const BV = {                                     // 12 · their sheet's styles
-  hd: { font: "calb", fill: "grey", border: "box", valign: "center" },
-  hdC: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", wrap: true },
-  hdPct: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", fmt: "0%" },
-  hdRate: { font: "calb", fill: "grey", border: "box", align: "center", valign: "center", fmt: "0.00" },
-  lbl: { font: "calb", fill: "grey", border: "box" },
-  hsn: { font: "calb", fill: "grey", border: "box", fmt: "0.0000" },
-  band: { font: "calb", fill: "grey", border: "box" },
+  hd: { font: "calb", border: "box", valign: "center" },
+  hdC: { font: "calb", border: "box", align: "center", valign: "center", wrap: true },
+  hdPct: { font: "calb", border: "box", align: "center", valign: "center", fmt: "0%" },
+  hdRate: { font: "calb", border: "box", align: "center", valign: "center", fmt: "0.00" },
+  lbl: { font: "calb", border: "box" },
+  hsn: { font: "calb", border: "box", fmt: "0.0000" },
+  band: { font: "calb", border: "box" },
   int: { font: "cal", border: "box", fmt: "0" },
   vol: { font: "cal", border: "box", fmt: "0.00" },
   wt: { font: "cal", border: "box", fmt: "0.000" },
   acc: { font: "cal", border: "box", fmt: ACC },
-  tInt: { font: "calb", fill: "grey", border: "box", fmt: "0" },
-  tVol: { font: "calb", fill: "grey", border: "box", fmt: "0.00" },
-  tWt: { font: "calb", fill: "grey", border: "box", fmt: "0.000" },
-  tAcc: { font: "calb", fill: "grey", border: "box", fmt: ACC },
+  tInt: { font: "calb", border: "box", fmt: "0" },
+  tVol: { font: "calb", border: "box", fmt: "0.00" },
+  tWt: { font: "calb", border: "box", fmt: "0.000" },
+  tAcc: { font: "calb", border: "box", fmt: ACC },
 };
 
 /* Doc 13 · Export value declaration — against 13-Export Value Declaration.pdf.
@@ -2792,6 +2755,8 @@ export const LEN_FAMILIES = [];
    proforma (17), customs invoice (18) and packing list (19), as the client
    asked (V-7.10.1). The moulded fittings, nylon and boxes never have one. */
 export const PIPE_LEN_FAMILIES = ["mxm", "mxf"];
+/* … and the commercial invoice (31) and the buyer's packing list (32), Oswin's
+   size and length side by side (V-7.13.0). */
 
 /* Goods that travel in bundles rather than cartons. Their packing list says
    so beside the length — "1800 (BUNDLES)" — or, for the cartons, which have no
@@ -3257,14 +3222,16 @@ export const PL_P2_TOP = 26;                  // page 2's first goods line — 2
    printed at — theirs is set to fit the paper, and a deeper page is set
    smaller. Column F is a shade wider in the item-wise book. */
 export const PL_FORMS = {
-  19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true },
+  /* Only the packing lists customs sees before loading say "(BUNDLES)" (V-7.13.0). */
+  19: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "ref", breakup: true, pipeLen: true, bundles: true },
   // The item-wise list prints the pipes' LEN (MM) as the list book does (V-7.13.0).
-  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", otherRef: true, breakup: false, pipeLen: true },
+  20: { p1Body: 51, p2Body: 46, scale: [79, 81], colF: [10.1640625, 10.6640625], orders: "list", otherRef: true, breakup: false, pipeLen: true, bundles: true },
   /* 32 · the buyer's copy of the list. The same frame as 19, headed with the
      buyer's own run of orders as 20 is, the goods under the trade names the
      buyer's papers use, no break-up of the weights at the foot — and signed and
      stamped, because this copy goes out rather than to customs. */
-  32: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "list", breakup: false, buyer: true, signed: true },
+  // Oswin's pipes with their size and length, as on the commercial invoice (V-7.13.0).
+  32: { p1Body: 45, p2Body: 42, scale: [86, 86], colF: [9.33203125, 9.33203125], orders: "list", breakup: false, buyer: true, signed: true, pipeLen: true },
 };
 
 /* A consignment longer than the two pages hold runs page 2 on and pushes its
@@ -3289,7 +3256,7 @@ export function plOrderBox(ctx, form, orderRef, s) {
   /* The item-wise book (20) keeps the whole box for its orders until another
      reference is typed for the shipment (Shipment details → Other
      reference(s)), and then gives it the lower two lines, as the list book
-     (19) does (V-7.13.1). */
+     (19) does (V-7.13.0). */
   if (form.orders === "list" && !(form.otherRef && s.otherRef)) return box(wrapEven(poHeaderList(ctx), 34, 4));
   if (form.orders === "list") {
     const [o1, o2] = wrapEven(poHeaderList(ctx), 34, 2);
@@ -3941,7 +3908,7 @@ export function pkd21Rows(ctx, { buyer = false } = {}) {
     R([10, "The container(s) covered by this document has / have been cleaned and is / are free from material of animal ", "n"]),
     R([10, "and / or plant origin and soil", "n"]),
     BLANK,
-    /* Signed and stamped (V-7.13.1): the scans stand from this line down over
+    /* Signed and stamped (V-7.13.0): the scans stand from this line down over
        the room their form leaves for them (PKD_SIGN). The signature carries
        "For M/s. Jaikvin Global" and "Proprietor" itself, so those two lines are
        left clear under it, as the signed packing list (32) leaves them; the
@@ -4413,14 +4380,14 @@ export function sup23Rows(ctx) {
     ...Array.from({ length: SUP_HEAD }, () => ({ cells: [[8, "", "-"]], h: 15, lh: 1 })),
     R([7, "SUPPLIERS DETAILS", "- c"]),
     BLANK,
-    /* The strip over the list. Nothing here is ruled, so a long invoice number
-       or port runs on over the white beside it rather than being cut off at a
-       column edge that is not drawn — which is what their sheet does with it,
-       and what the print engine would otherwise not do, measuring the same
-       words a per cent or two wider than the spreadsheet does. */
-    R([1, "Inv No & Dt", "- v"], [1, `${ctx.inv.invoiceNo || ""} DT ${ddmm(ctx.inv.date)}`, "- b v"],
-      [1, "NO OF PKGS", "- v"], [1, supPkgs(ctx), "- b c v"],
-      [1, "Shipment to", "- v"], [2, (s.pod || ctx.buyer.shipTo || "").toUpperCase(), "- b v"],
+    /* The strip over the list: each answer typed plain on a line of its own,
+       as their sheet rules it (row 10: B, D and F:G underlined) — not in bold
+       (V-7.13.0). No column edge is drawn, so a long invoice number or port
+       runs on over the white beside it rather than being cut off — which is
+       what their sheet does with it. */
+    R([1, "Inv No & Dt", "- v"], [1, `${ctx.inv.invoiceNo || ""} DT ${ddmm(ctx.inv.date)}`, "b v"],
+      [1, "NO OF PKGS", "- v"], [1, supPkgs(ctx), "b c v"],
+      [1, "Shipment to", "- v"], [2, (s.pod || ctx.buyer.shipTo || "").toUpperCase(), "b v"],
       [1, "", "-"]),
     BLANK,
     ...bands.flatMap((band) => supBand(ctx, band, R)),
@@ -4541,12 +4508,12 @@ export function bla24Rows(ctx) {
    line can raise the bill of lading (Docs/Jaikvin Process/Numbering/
    26-Shipping Instructions.xls).
 
-   Their sheet is the line's own booking form: four columns, a grey ground with
-   the boxes that carry a figure left white, and the cargo described in one tall
+   Their sheet is the line's own booking form: four columns, printed on white
+   (their copy's grey ground is left off, V-7.13.0), and the cargo described in one tall
    block down the middle. It is ruled cell by cell, so it is described here the
    way the letter to the CHA is — a run at a time, each naming the edges it
    rules, then "b" bold, "c" centred, "w" wrapped down the box it is typed in
-   and "g" for the grey the form is printed on.
+   and "g" where their sheet had its grey ground — no longer drawn.
 
    Their working copy highlights the cells the operator fills. The container and
    its seal are filled from the shipment here, and the description is written
@@ -4564,7 +4531,6 @@ export function siStyle(spec) {
     // workbook's normal style is set in.
     font: flags.includes("b") ? "cal10b" : "cal10",
     border: edges === "-" ? false : edges,
-    ...(flags.includes("g") ? { fill: "grey" } : {}),
     ...(flags.includes("w") ? { wrap: true, valign: "top" } : { valign: "bottom" }),
     ...(align ? { align } : {}),
   };
@@ -4962,9 +4928,17 @@ export function ewxGoods(ctx, rows) {
   return [...by.values()].map((g) => ({ ...g, rate: Math.round(g.rate * 10000) / 100 }));
 }
 
-export function ewx29Rows(ctx) {
+/* One bill per factory the goods leave from (V-7.13.0), as the inward bills
+   (10) are raised one per supplier: each carries that factory's goods, at the
+   value they are sold at, from its own gate to the port. */
+export function ewx29Groups(ctx) {
+  const by = new Map();
+  L(ctx).forEach((r) => { if (!by.has(r.supId)) by.set(r.supId, []); by.get(r.supId).push(r); });
+  return [...by.entries()].map(([sid, rows]) => ({ sid, sp: supFor(ctx, sid), rows }));
+}
+
+export function ewx29Rows(ctx, rows = L(ctx)) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
-  const rows = L(ctx);
   const R = (...cells) => ({ cells });
   const goods = ewxGoods(ctx, rows);
   const taxable = goods.reduce((a, g) => a + g.taxable, 0);
@@ -5038,8 +5012,8 @@ export function ewx29Rows(ctx) {
    Their workbook is one sheet per factory: what that factory made, what it was
    bought for, what it cost to process and what it is being exported at. So this
    is one sheet per supplier on the invoice, in the order the packing list runs
-   them, on the same grey ground and the same printed letterhead the suppliers'
-   details (23) carries.
+   them, on white (their grey ground left off, V-7.13.0) under the same printed
+   letterhead the suppliers' details (23) carries.
 
    The four figures under the FOB price are the costing the app already keeps
    (35): what was paid the factory, the cartons the goods travel in, and the
@@ -5073,7 +5047,6 @@ export function csStyle(spec) {
   return {
     font: flags.includes("b") ? "calb" : "cal",
     border: edges === "-" ? false : edges,
-    ...(flags.includes("g") ? { fill: "grey" } : {}),
     /* Everything in their four blocks stands centred in the row, wrapped
        labels included — the rows are deep enough to hold two lines. */
     ...(flags.includes("w") ? { wrap: true } : {}),
@@ -5291,12 +5264,14 @@ export function ltb30Rows(ctx) {
   const GAP = { cells: [[17, "", "-"]] };
   const bAddr = addrLines({ addr: b.addr });
   const due = ltbDue(ctx);
-  const goods = packingGoods(packingBands(ctx));
   const air = airOf(ctx);
   const total = sum(rows, "fobTotal");
   // Sold CFR by air, the invoice line splits into the FOB and the freight.
   const split = air && !air.fob && air.freight ? air.freight : 0;
   const money = (n) => usd(n).replace(/^\$\s*/, "");
+  const terms = air ? air.terms : String(s.terms || "").trim().toUpperCase() || "FOB MUMBAI";
+  const orders = poHeaderList(ctx);
+  const poLines = Object.keys(citedOrders(ctx)).length > 1 ? wrapTo(orders, 92, 2) : [orders];
 
   return [
     ...Array.from({ length: LTB_HEAD }, () => ({ cells: [[17, "", "-"]], lh: 1 })),
@@ -5319,8 +5294,9 @@ export function ltb30Rows(ctx) {
       ? R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
         [3, airPackKind(rows), "-"], [9, titleCase(buyerGoods(packingBands(ctx, true))), "b"])
       : R([2, "Ref :", "-"], [2, "Shipment of ", "-"], [1, String(sum(rows, "boxes")), "b c"],
-        // The goods by name alone, as their letter has them (Numbering/30, V-7.13.0).
-        [3, "Packages", "-"], [9, goods, "b"]),
+        /* The line after the packages is ruled and left for the goods to be
+           written in (V-7.13.0). */
+        [3, "Packages", "-"], [9, "", "b"]),
     /* The line the container sails with is not kept here either, so that box is
        ruled and left the way their own copy rules it. */
     air
@@ -5329,16 +5305,20 @@ export function ltb30Rows(ctx) {
       : R([1, "", "-"], [2, "per", "-"], [7, s.vessel || "", "b"], [1, "Ship of", "t"],
         [1, "", "tb"], [2, "Ship Sailed on ", "t"],
         [2, s.blDate ? ddmm(s.blDate) : "", "tb l"], [1, "", "-"]),
-    // The air letter does not list the orders (Docs/JG_Air_Docs).
-    ...(air ? [] : [R([4, "Your PO Nos", "-"], [13, poHeaderList(ctx), "b"])]),
+    /* The air letter does not list the orders (Docs/JG_Air_Docs). By sea, more
+       than one order runs on to a second ruled line, as their letter has it
+       (Numbering/30, V-7.13.0). */
+    ...(air ? [] : poLines.map((line, i) => R([4, i ? "" : "Your PO Nos", "-"], [13, line, "b"]))),
     GAP,
     R([17, "With reference to the above, hope you must have received our E-mail of this date, giving full shipment details.", "- l"]),
     GAP,
     R([17, "Enclosed please find herewith the following Scanned Documents duly signed:", "- l"]),
     GAP,
     R([1, "1", "-"], [7, `Our Invoice No : ${ctx.inv.invoiceNo || ""}`, "-"],
-      [1, "Dt", "-"], [2, ddmm(ctx.inv.date), "b l"], [2, "for US$", "-"],
-      [4, money(total - split), "b l"]),
+      /* The amount ruled under itself alone, and the terms of delivery after it,
+         typed plain — "for US$ 562.50 FOB MUMBAI" (V-7.13.0). */
+      [1, "Dt", "-"], [2, ddmm(ctx.inv.date), "b l"], [1, "for US$", "-"],
+      [1, money(total - split), "b l"], [4, split ? "" : terms, "-"]),
     ...(split ? [R([1, "", "-"], [16, `FOB MUMBAI + US$ ${money(split)} FREIGHT CHARGES = US$ ${money(total)} TOTAL ${air.terms} VALUE.`, "b"])] : []),
     air
       ? R([1, "2", "-"], [2, "AWB No. ", "-"], [5, air.awbNo, "b l"], [1, "Dt", "-"],
@@ -5935,7 +5915,7 @@ export function sheetHtml(sheet, { width = 718, cls = "" } = {}) {
   /* Only what their sheet prints: the columns of its print area, less any it
      hides. The supplier's order carries a column H past its print area (A:G);
      drawn, it was an empty strip down the right of the PDF that pushed the
-     form off the middle of the page (V-7.13.1). */
+     form off the middle of the page (V-7.13.0). */
   const area = /^[A-Z]+\d+:([A-Z]+)\d+$/.exec(String(sheet.printArea || ""));
   const lastCol = area ? colNo(area[1]) : Infinity;
   const hiddenCol = new Set(sheet.hiddenCols || []);

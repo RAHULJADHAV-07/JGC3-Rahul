@@ -106,7 +106,7 @@ export const docTransport = (t) => ({
   supplierId: t.supplier_id, supplierIds: t.supplier_ids || [],
 });
 
-/* The shipment as the papers read it (V-7.13.1): the vessel line is made from
+/* The shipment as the papers read it (V-7.13.0): the vessel line is made from
    the ship's name and voyage as typed now — "CAPE SYROS VOYAGE 092E" — rather
    than the line saved with them, so a shipment saved before the word VOYAGE
    came back prints it too. */

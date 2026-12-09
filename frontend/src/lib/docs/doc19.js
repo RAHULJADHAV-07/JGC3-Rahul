@@ -30,6 +30,8 @@ export function packingListSheets(ctx, form) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
   const rows = L(ctx);
   const bands = packingBands(ctx, form.buyer, { pipeLen: !!form.pipeLen });
+  // "(BUNDLES)" beside the size or length on the pre-shipment lists only (V-7.13.0).
+  const bnd = (v, it) => (form.bundles ? bundled(v, it) : v);
   const { p1, carry, p2, one } = plLayout(ctx, bands, form);
   const marks = ciMarks(ctx, rows);
   const desc = packingDescribe(ctx, bands, rows, form.buyer);
@@ -210,8 +212,8 @@ export function packingListSheets(ctx, form) {
     const cells = [[1, { v: r.range, s: G.sr }], [1, numOrText(r.it.code, G.ctr)],
       // Goods in bundles say so in brackets — beside the length, or beside the
       // size where the band has no length column.
-      [band.len ? 1 : 2, numOrText(band.len ? r.it.size : bundled(r.it.size, r.it), G.ctr)]];
-    if (band.len) cells.push([1, numOrText(bundled(r.it.length, r.it), G.ctr)]);
+      [band.len ? 1 : 2, numOrText(band.len ? r.it.size : bnd(r.it.size, r.it), G.ctr)]];
+    if (band.len) cells.push([1, numOrText(bnd(r.it.length, r.it), G.ctr)]);
     cells.push(
       [1, { v: r.packing, t: "n", s: G.ctr }],
       /* Their own formula: the packages a line takes are its pieces over what
@@ -421,6 +423,8 @@ export function packingListHtml(ctx, form) {
   const E = ctx.EXPORTER, b = ctx.buyer, s = ctx.inv.ship || {};
   const rows = L(ctx);
   const bands = packingBands(ctx, form.buyer, { pipeLen: !!form.pipeLen });
+  // "(BUNDLES)" beside the size or length on the pre-shipment lists only (V-7.13.0).
+  const bnd = (v, it) => (form.bundles ? bundled(v, it) : v);
   const { p1, carry, p2, one } = plLayout(ctx, bands, form);
   const marks = ciMarks(ctx, rows);
   const desc = packingDescribe(ctx, bands, rows, form.buyer);
@@ -514,8 +518,8 @@ export function packingListHtml(ctx, form) {
       return `<tr class="gd hc">${cells.join("")}</tr>`;
     }
     const { band, r } = l;
-    const cells = [vl(r.range), vl(r.it.code, "c"), vl(band.len ? r.it.size : bundled(r.it.size, r.it), "c", band.len ? 1 : 2)];
-    if (band.len) cells.push(vl(bundled(r.it.length, r.it), "c"));
+    const cells = [vl(r.range), vl(r.it.code, "c"), vl(band.len ? r.it.size : bnd(r.it.size, r.it), "c", band.len ? 1 : 2)];
+    if (band.len) cells.push(vl(bnd(r.it.length, r.it), "c"));
     cells.push(
       `<td class="c" data-t="int" data-v="${r.packing}">${r.packing}</td>`,
       `<td class="c" data-t="int" data-v="${r.boxes}">${r.boxes}</td>`,

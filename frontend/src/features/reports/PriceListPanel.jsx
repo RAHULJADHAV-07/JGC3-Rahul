@@ -533,7 +533,7 @@ function UnifiedPrices({ canEdit, sup, q, buyerId }) {
   /* "Your Ref" is kept with the supplier's rate change — the new purchase
      prices — and printed on that supplier's POs dated from the day it holds
      from. A save with no new purchase price has nothing to keep it with, and
-     used to drop it without a word (V-7.13.1). */
+     used to drop it without a word (V-7.13.0). */
   const refTyped = !!yourRef.trim();
   const refSups = [...new Set(changes.filter(([, c]) => c.unit_value != null).map(([r]) => r.supplier_id))];
   const refOrphan = refTyped && !refSups.length;

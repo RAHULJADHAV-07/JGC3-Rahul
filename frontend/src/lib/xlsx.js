@@ -40,6 +40,9 @@ export const cellRef = (row, col) => `${colLetter(col)}${row}`;
 export const FORMATS = {
   int: "#,##0",
   num: "#,##0.00",
+  // Figures typed with no separators, as the e-way format keys them (10).
+  int0: "0",
+  dec2: "0.00",
   num1: "#,##0.0",
   num3: "#,##0.000",
   inr: '"₹"#,##0.00',
@@ -179,6 +182,9 @@ const FONTS = [
   // The contact strip at the foot of their letters: Calibri 11 in their red (V-7.13.0).
   { key: "letmn", xml: '<font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>' },
   { key: "letmnb", xml: '<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>' },
+  // The e-way bill's options and the boxes still to be keyed in (10, V-7.13.0).
+  { key: "cali", xml: '<font><i/><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>' },
+  { key: "calgy", xml: '<font><sz val="11"/><color rgb="FFA6A6A6"/><name val="Calibri"/><family val="2"/></font>' },
 ];
 const FILLS = [
   { key: "none", xml: '<fill><patternFill patternType="none"/></fill>' },

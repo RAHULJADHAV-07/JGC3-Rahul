@@ -70,7 +70,7 @@ export function shipStepDone(ship, skip) {
    only the one box (`vessel`), which is read back into the two: the last word
    is the voyage when it carries a digit. */
 /* Printed as their copies print it: "CAPE SYROS VOYAGE 092E" — the word
-   VOYAGE between the two (V-7.13.1; it had been dropped, "CAPE SYROS 092E").
+   VOYAGE between the two (V-7.13.0; it had been dropped, "CAPE SYROS 092E").
    A voyage typed with the word already in front of it is not doubled. */
 const VOY = /^(?:voyage|voy)\b\.?:?\s*/i;
 export const vesselText = (ship) => {

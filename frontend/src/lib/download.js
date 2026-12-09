@@ -18,6 +18,7 @@ import { safeHtml } from "./safeHtml.js";
 import { gridToSheet, gridToHtml, htmlToSheet } from "./sheet.js";
 import { fitCells, fitPages, fitWidths, widened } from "./fitCells.js";
 import { buildPdf } from "./pdfDirect.js";
+import { SHEET_FONT_CSS, sheetFontsReady } from "./sheetFont.js";
 
 function saveBlob(blob, filename) {
   try {
@@ -144,6 +145,16 @@ const pageRule = (orientation) => `@page { size: A4 ${orientation === "portrait"
    packing lists and supplier order (doc 6 marks those rows "gi"), the BL
    annexure, and the goods of the buyer's order form. `p` scopes the rules —
    ".docprev " for the preview, "" for the PDF. */
+/* The forms laid out at their own sheet's size, each in the face that sheet is
+   typed in (Calibri for 23, 24, 26, 28, 30; Arial for 21, 22, 29, 40; Times
+   for 13). Their tables carry no class, and the plain-table rule for the
+   reports (Arial 9pt, wide padding) is more specific than a form's own
+   ".sup td", so it had been typing every one of them in Arial 9pt: the
+   suppliers' details came out half again too large in the wrong face
+   (V-7.13.0). That rule leaves these alone. */
+export const FORM_WRAPS = ".pkd, .cha, .sup, .bla, .si, .ew, .ewx, .cs, .ltb, .ebr, .evd";
+export const FORM_SKIP = `:not(${FORM_WRAPS}) >`;
+
 export const GRID_CSS = (p = "") => `
   ${p}table.wb:not(.letter):not(.ci):not(.bpo) tr > td,
   ${p}table.wb:not(.letter):not(.ci):not(.bpo) tr > th,
@@ -160,7 +171,7 @@ export const GRID_CSS = (p = "") => `
     border-top: none !important; border-bottom: none !important; }
 `;
 
-export const PRINT_CSS = `
+export const PRINT_CSS = `${SHEET_FONT_CSS}
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
   body { font-family: Calibri, Arial, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 0; }
   /* The page's own margin, now that @page has none. A document that runs past
@@ -173,7 +184,9 @@ export const PRINT_CSS = `
      Numbering/2A, 5–9, 35–39): thin black lines all round, the headings in
      bold black on white — no tinted fills — in Arial 10. */
   td, th { border: 0.75pt solid #000; padding: 3px 6px; vertical-align: top; font-size: 8.5pt; color: #000; word-break: break-word; }
-  table:not([class]) td, table:not([class]) th { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; padding: 2px 5px; }
+  ${FORM_SKIP} table:not([class]) td, ${FORM_SKIP} table:not([class]) th { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; padding: 2px 5px; }
+  /* A form's cells are typed in the face and size the form states for itself. */
+  :where(${FORM_WRAPS}) td { font-family: inherit; font-size: inherit; }
   th { background: #fff !important; color: #000 !important; font-weight: 700; text-align: center; vertical-align: middle; }
   /* A report's table (sheet.js · gridToHtml) never breaks inside a word: a
      heading wraps only at its spaces ("Pending" / "boxes", "03417" /
@@ -211,10 +224,8 @@ export const PRINT_CSS = `
   table.wb tr.po td.red, table.wb th.red { color: #ff0000 !important; }
   table.wb th.r { text-align: right; }
   table.wb .nb { border: none !important; }
-  /* 12 · Boxes & volume bands its headings, labels and totals in the 25% grey
-     its workbook uses, rather than leaving them white like the older sheets. */
-  table.wb td.g, table.wb th.g { background: #bfbfbf !important; color: #000 !important; }
-  table.wb tr.g td { background: #bfbfbf !important; color: #000 !important; }
+  /* 12 · Boxes & volume: its headings, labels and totals in bold on white — no
+     grey band on any paper (V-7.13.0). */
   table.wb tr.tot td { background: #fff !important; color: #000 !important; font-weight: 700; }
   table.wb tr.tot td.o { border-left: none !important; border-right: none !important; }
   table.wb .gd { color: #339966 !important; font-weight: 700; }
@@ -307,6 +318,8 @@ export const PRINT_CSS = `
   table.ci .mer { font-weight: 700; text-decoration: underline; }
   table.ci .ttl { font-weight: 700; }
   table.ci .nb { border: none !important; }
+  /* A title over the frame keeps the rule under it: that rule is the frame's top. */
+  table.ci .nb.bb { border-bottom: 1px solid #000 !important; }
   table.ci .brand { font-family: Centaur, Georgia, serif; font-size: 13pt; font-weight: 700; text-align: right; }
   /* The letterhead block: the mark set against the left margin with the name
      and the address ranged right of it, which is how their sheet anchors the
@@ -323,6 +336,19 @@ export const PRINT_CSS = `
   table.ci tr.gd .bnd, table.ci tr.gd .h, table.ci tr.gd .hd { border: 1px solid #000 !important; }
   table.ci tr.tt td { border-left: 1px solid #000 !important; border-right: 1px solid #000 !important; border-bottom: 1px solid #000 !important; }
   table.ci tr.tt .dbl { border-top: 1px solid #000 !important; border-bottom: 3px double #000 !important; }
+  /* Their sheet rules every column of the goods frame straight down from the
+     headings to the totals — through the three lines under the headings, a
+     family's heading and its CODE row — and never rules the marks column (or
+     the money columns beside a heading) across. These had been drawn as one
+     wide box, or ruled across by the grid, so the column lines broke off at
+     every family (V-7.13.0). */
+  table.ci .lr { border-left: 1px solid #000 !important; border-right: 1px solid #000 !important; }
+  /* 31 · the length's column open to the quantity: ruled across, not down (V-7.13.0). */
+  table.wb.ci tr.gd:not(.fl) > td.nr, table.wb.ci tr.ln > td.nr { border-right: none !important; }
+  table.wb.ci tr.gd:not(.fl) > td.nl, table.wb.ci tr.ln > td.nl { border-left: none !important; }
+  table.wb.ci tr.gd:not(.fl) > td.v, table.wb.ci tr.ln > td.v, table.ci tr > td.v {
+    border-left: 1px solid #000 !important; border-right: 1px solid #000 !important;
+    border-top: none !important; border-bottom: none !important; }
 
   /* 18 · Annx — the annexure is not typed on the form at all. It is a plain
      Calibri sheet with the printed letterhead pasted across the head of it,
@@ -453,7 +479,6 @@ export const PRINT_CSS = `
   .si .eb { border-bottom: 1px solid #000 !important; }
   .si .fb { font-weight: 700; }
   .si .fc { text-align: center; }
-  .si .fg { background: #c0c0c0 !important; }
   .si .fw { white-space: pre-wrap; vertical-align: top; }
 
   /* 27 · Declaration of verified gross mass, on the letter paper. */
@@ -523,7 +548,7 @@ export const PRINT_CSS = `
   .ewx .fr { text-align: right; }
   .ewx .fw { white-space: normal; vertical-align: top; }
 
-  /* 28 · Cost sheets — their grey form, one per factory, on the letterhead. */
+  /* 28 · Cost sheets — their form, one per factory, on the letterhead, on white (V-7.13.0). */
   .cs { --cspt: 0.85pt; --csrow: calc(var(--cspt) * 15);
     font-family: Calibri, Carlito, Arial, sans-serif; font-size: calc(var(--cspt) * 10.6);
     line-height: 1.2; color: #000; width: calc(var(--cspt) * 613); }
@@ -537,7 +562,6 @@ export const PRINT_CSS = `
   .cs .fb { font-weight: 700; }
   .cs .fc { text-align: center; }
   .cs .fr { text-align: right; }
-  .cs .fg { background: #c0c0c0 !important; }
   .cs .fw { white-space: normal; vertical-align: top; }
   .cs .lh { padding: 0; border: none !important; }
   .cs .lhbox { position: relative; height: calc(var(--csrow) * 7); }
@@ -712,30 +736,25 @@ export const PRINT_CSS = `
   .dl.pg { display: flex; flex-direction: column; }
   .dl.pg > .dlfootwrap { margin-top: auto; padding-top: 6px; }
 
-  /* 10 · E-way bill — the portal's entry form, printed as their format sheet. */
-  /* Typed in Calibri 11 over the middle nine inches of the sheet, as their
-     format is (Numbering/10, V-7.13.0). */
-  .ew { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; color: #000; max-width: 229mm; margin: 0 auto; }
-  .ew td { font-size: 11pt; word-break: normal; overflow-wrap: normal; }
-  .ew table { border-collapse: collapse; width: 100%; margin: 0 0 3px; }
-  .ew td { border: none !important; padding: 2px 4px; vertical-align: middle; }
-  .ew .lbl { background: none !important; color: #000 !important; font-weight: 400; white-space: nowrap; }
-  .ew .hd { font-weight: 400; padding-top: 7px; }
-  .ew .fld { border: 1px solid #000 !important; }
-  .ew .ph { color: #999 !important; }
-  .ew .b { font-weight: 700; }
-  .ew .c { text-align: center; }
-  .ew .i { font-style: italic; text-align: center; }
-  .ew .on { font-weight: 700; font-style: normal; }
-  .ew .ewtop td { padding-bottom: 9px; }
-  .ew .ewband td { border-top: 1px solid #000 !important; border-bottom: 1px solid #000 !important; padding: 5px 4px; }
-  .ew .ewband td:first-child { border-left: 1px solid #000 !important; }
-  .ew .ewband td:last-child { border-right: 1px solid #000 !important; }
-  .ew .ewitems .hd td, .ew .ewtot .hd td { text-align: center; border: none !important; }
-  .ew .ewgrid .gap td { height: 12px; }
-  .ew .ewpart { width: auto; margin-left: 110px; }
-  .ew .ewpart .lbl { padding-right: 10px; }
-  .ew .ewline .fld { min-width: 110px; }
+  /* 10 · E-way bill — the portal's entry form, printed as their format sheet:
+     one grid of thirteen columns (common.js · EW10_W), typed in Calibri 11 and
+     printed at the size their sheet comes out at on the page — a little over
+     nine inches across (Numbering/10, V-7.13.0). */
+  .ew { --ewpt: 0.917pt; font-family: Calibri, Carlito, Arial, sans-serif; font-size: calc(var(--ewpt) * 11);
+    line-height: 1.15; color: #000; width: calc(var(--ewpt) * 709); max-width: 100%; margin: 0 auto; }
+  .ew table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
+  .ew td { border: none !important; padding: 0 calc(var(--ewpt) * 2); vertical-align: middle;
+    white-space: nowrap; overflow: hidden; font-family: inherit; font-size: inherit; word-break: normal; }
+  .ew .el { border-left: 1px solid #000 !important; }
+  .ew .er { border-right: 1px solid #000 !important; }
+  .ew .et { border-top: 1px solid #000 !important; }
+  .ew .eb { border-bottom: 1px solid #000 !important; }
+  .ew .fb { font-weight: 700; }
+  .ew .fi { font-style: italic; }
+  .ew .fg { color: #a6a6a6 !important; }
+  .ew .fc { text-align: center; }
+  .ew .fr { text-align: right; }
+  .ew .fw { white-space: normal; }
 
   /* 13 · Export value declaration — the customs form, typed. Every line is a
      run across the same 24-column grid, so the boxes sit under one another. */
@@ -961,7 +980,7 @@ export const PRINT_CSS = `
      shipping instructions, the export e-way bill, the bill regularisation
      letter. They stand in the middle of the page instead, as Excel's "centre
      on page horizontally" sets them, still at their own size. The Word copy
-     reads its indent from here, so it is centred too (V-7.13.1). */
+     reads its indent from here, so it is centred too (V-7.13.0). */
   .pkd, .cha, .sup, .bla, .si, .ewx, .cs, .ltb, .ebr { margin-left: auto !important; margin-right: auto !important; }
 
 ${GRID_CSS()}`;
@@ -1003,6 +1022,7 @@ async function layOut(papers) {
       ]),
       new Promise((res) => setTimeout(res, 2000)),
     ]);
+    await sheetFontsReady(doc);
     fitCells(doc.body);
     fitWidths(doc, widened);
     return frame;
@@ -1161,7 +1181,7 @@ export function printPDF(title, docs, opts = {}) {
         fitPages(doc, opts.orientation === "portrait" ? "portrait" : "landscape");
       } catch (e) { /* print as laid out */ }
     };
-    setTimeout(() => { ready().then(fit).then(go); }, 120);
+    setTimeout(() => { ready().then(() => sheetFontsReady(doc)).then(fit).then(go); }, 120);
   } catch (e) {
     cleanup();
     alert("Could not build the PDF in this browser — use the Excel download instead.");
