@@ -1,4 +1,5 @@
 import { Fragment, forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   X, Pencil, Inbox, AlertTriangle, Eye, EyeOff, Check, Circle,
   HelpCircle, Info as InfoIcon, Search, ChevronRight,
@@ -315,50 +316,91 @@ export function ResultState({ query, count, pending = false, loading = "Loading�
   return children;
 }
 
+/* Popups stack (V-7.16.0). A popup opened from another — Edit an item from
+   the item picker, the 3-step shipment from an invoice, Edit from a purchase
+   order — opens over it, and closing it (Cancel, Save, ×, Escape, a click
+   outside) shows the one it came from again, not the page.
+
+   Each popup is a layer, numbered as it is first drawn (a parent before the
+   child it opens). Escape closes the top layer only: one listener for the
+   lot, not one per popup — with one each, a single Escape closed every popup
+   open, as the child's closing let the parent's listener see itself on top.
+   A key a control inside has already handled (an open dropdown, the
+   calendar) is left to it.
+
+   Each layer is drawn straight onto <body>, in the order they open, so a
+   child always sits over its parent whichever component draws it: inside the
+   parent's scaled panel (.modal is transform: scale) a child would be shrunk
+   into the panel's box. The layer carries the app's zoom (#root in
+   index.css), as the dropdowns' layer does, so the type matches. */
+let layerSeq = 0;
+const layers = [];                       // open popups, as { seq, close }
+const onLayerKey = (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || !layers.length) return;
+  const top = layers.reduce((t, l) => (l.seq > t.seq ? l : t));
+  top.close.current?.();
+};
+function useLayer(onClose) {
+  const [seq] = useState(() => ++layerSeq);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    const me = { seq, close };
+    if (!layers.length) window.addEventListener("keydown", onLayerKey);
+    layers.push(me);
+    return () => {
+      const i = layers.indexOf(me);
+      if (i >= 0) layers.splice(i, 1);
+      if (!layers.length) window.removeEventListener("keydown", onLayerKey);
+    };
+  }, [seq]);
+}
+
+const PopupLayer = ({ children }) => (typeof document === "undefined"
+  ? children
+  : createPortal(<div className="jg-popup-layer">{children}</div>, document.body));
+
 /* Modal — a centred panel at ~75% width with enlarged type (see .modal in CSS).
    `size="sm"` narrows it to a column: right for a question with a short answer,
    where the full width would leave a confirmation stranded in white space. */
 export function Modal({ title, icon: Icon, hint, onClose, children, footer, size, className = "" }) {
-  useEffect(() => {
-    const h = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onClose]);
+  useLayer(onClose);
   return (
-    <div className="backdrop" onClick={onClose}>
-      <div className={`modal${size === "sm" ? " modal-sm" : ""}${className ? ` ${className}` : ""}`} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{hint && <Info>{hint}</Info>}</h3>
-          <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
+    <PopupLayer>
+      <div className="backdrop" onClick={onClose}>
+        <div className={`modal${size === "sm" ? " modal-sm" : ""}${className ? ` ${className}` : ""}`} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-head">
+            <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{hint && <Info>{hint}</Info>}</h3>
+            <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
+          </div>
+          <div className="modal-body">{children}</div>
+          {footer && <div className="modal-foot">{footer}</div>}
         </div>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </PopupLayer>
   );
 }
 
 /* Slide-over sheet — used by the guided "new order" / "record packing" flows,
-   which are too tall for a centred modal. */
+   which are too tall for a centred modal. A popup opened from it stacks the
+   same way. */
 export function Drawer({ title, subtitle, icon: Icon, onClose, children, footer }) {
-  useEffect(() => {
-    const h = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onClose]);
+  useLayer(onClose);
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{subtitle && <Info>{subtitle}</Info>}</h3>
+    <PopupLayer>
+      <div className="drawer-backdrop" onClick={onClose}>
+        <div className="drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-head">
+            <div>
+              <h3>{Icon && <Icon size={17} style={{ color: "var(--teal)" }} />}{title}{subtitle && <Info>{subtitle}</Info>}</h3>
+            </div>
+            <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
           </div>
-          <IconBtn bare icon={X} size={18} onClick={onClose} title="Close" />
+          <div className="modal-body">{children}</div>
+          {footer && <div className="modal-foot">{footer}</div>}
         </div>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </PopupLayer>
   );
 }
 

@@ -14,7 +14,7 @@ import { useDebounced } from "../../lib/useDebounced.js";
 import { transportsFor } from "../../lib/transports.js";
 import { sortBySequence, blockOf, blockHeads } from "../../lib/sequence.js";
 import { fillOldest, forget as forgetPicks, leftAfter, pickForAll, placement, toPins, togglePick, typeCell } from "../../lib/poAlloc.js";
-import ShipTermsFields, { ModePicker } from "../shipments/ShipTermsFields.jsx";
+import ShipTermsFields, { LutField, ModePicker } from "../shipments/ShipTermsFields.jsx";
 import { shipMode } from "../../lib/modes.js";
 import { PoForAll, PoFrom, PoPicker } from "./PoPicker.jsx";
 import { useTransportLoader } from "../../lib/loaderMode.js";
@@ -334,6 +334,10 @@ export default function RecordPackingDrawer({ onClose }) {
             <Field label="Shipping mark" hint="Just the mark — the papers add NOS and the carton numbers. Left empty, no mark is printed.">
               <Input value={ship.marks || ""} onChange={(e) => setShip((p) => ({ ...p, marks: e.target.value }))} placeholder="e.g. GDW" />
             </Field>
+            {/* Export under LUT (V-7.14.0) is settled when the goods are
+                packed, so it is chosen here (V-7.16.0), no longer on the
+                pre-shipment details; Edit invoice changes it later. */}
+            <LutField value={ship.lut} onChange={(lut) => setShip((p) => ({ ...p, lut }))} />
             <Field label="Deduct boxes from" hint="FIFO clears the oldest open order first. Custom PO lets you choose, for each item, the order its boxes come off.">
               <Select value={allocation} onChange={(e) => setAllocation(e.target.value)} aria-label="Deduct boxes from">
                 <option value="fifo">FIFO — oldest order first</option>

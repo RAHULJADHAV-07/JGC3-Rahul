@@ -183,15 +183,14 @@ export default function LoginPage() {
 
   return (
     <div className="login">
+      {/* One colour, softly blurred, with the name and the sign-in in the
+          middle of it (V-7.16.0) — the mark and the name are the whole
+          statement here, no tagline, no blurb. */}
       <div className="login-brand">
-        {/* The mark and the name are the whole statement here — no tagline,
-            no blurb. */}
-        <div className="row" style={{ gap: 18 }}>
-          <BrandMark size={76} />
-          <div>
-            <div style={{ fontWeight: 780, fontSize: 40, lineHeight: 1.1, color: "#fff", letterSpacing: "-0.5px" }}>Jaikvin Global</div>
-            <div style={{ fontSize: 15, letterSpacing: 5, color: "#9fc0d8", marginTop: 6 }}>EXPORT SYSTEM</div>
-          </div>
+        <BrandMark size={76} />
+        <div>
+          <div className="login-title">Jaikvin Global</div>
+          <div className="login-tag">EXPORT SYSTEM</div>
         </div>
       </div>
 

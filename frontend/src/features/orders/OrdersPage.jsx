@@ -261,7 +261,7 @@ function PoModal({ po, supplierId = "", onClose, onEdit }) {
    keep the price they were agreed at; a line added here is priced at today's
    master, exactly as a fresh order would be. Deleting the whole order is
    left to an admin (the API refuses anyone else). */
-function PoEditModal({ po, onClose }) {
+function PoEditModal({ po, onClose, onSaved, onDeleted }) {
   const { update, remove } = usePoMutations();
   const { isAdmin } = useAuth();
   const suppliers = useSuppliers().data || [];
@@ -313,10 +313,10 @@ function PoEditModal({ po, onClose }) {
           })),
         },
       },
-      { onSuccess: () => { toast(`PO ${poNo} updated — ${lines.length} line${lines.length === 1 ? "" : "s"}`); onClose(); } },
+      { onSuccess: () => { toast(`PO ${poNo} updated — ${lines.length} line${lines.length === 1 ? "" : "s"}`); onSaved?.(poNo); onClose(); } },
     );
   };
-  const del = () => remove.mutate(po.po, { onSuccess: () => { toast(`PO ${po.po} deleted`); onClose(); } });
+  const del = () => remove.mutate(po.po, { onSuccess: () => { toast(`PO ${po.po} deleted`); onDeleted?.(); onClose(); } });
 
   return (
     <Modal title={`Edit purchase order ${po.po}`} icon={Pencil} onClose={onClose}
@@ -716,11 +716,15 @@ export default function OrdersPage() {
       <FormulaPanel title="How are boxes, labels and value calculated?" rows={formulas} />
 
       {drawer && <NewOrderDrawer onClose={() => setDrawer(false)} />}
+      {/* Edit opens over the order and comes back to it, renumbered if the
+          number was changed; a deleted order has nothing to come back to. */}
       {sel && selLive && (
         <PoModal key={`${sel.po}:${sel.sup || ""}`} po={selLive} supplierId={sel.sup || ""}
-          onClose={() => setSel(null)} onEdit={() => { setEditPo(selLive); setSel(null); }} />
+          onClose={() => setSel(null)} onEdit={() => setEditPo(selLive)} />
       )}
-      {editPo && <PoEditModal po={editPo} onClose={() => setEditPo(null)} />}
+      {editPo && <PoEditModal po={editPo} onClose={() => setEditPo(null)}
+        onSaved={(no) => setSel((s) => (s && s.po === editPo.po ? { ...s, po: no } : s))}
+        onDeleted={() => setSel((s) => (s && s.po === editPo.po ? null : s))} />}
     </div>
   );
 }

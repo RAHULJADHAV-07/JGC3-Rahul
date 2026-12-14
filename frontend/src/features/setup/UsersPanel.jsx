@@ -107,8 +107,8 @@ export default function UsersPanel() {
       return;
     }
     setErr("");
-    // The confirmation replaces the add dialog rather than stacking on it.
-    setAdding(false);
+    /* The confirmation opens over the add dialog (V-7.16.0): "Go back and
+       edit" or closing it returns there; creating the account closes both. */
     setConfirmAdd({ ...draft, first: draft.first.trim(), last: draft.last.trim(), name: fullOf(draft), email: draft.email.trim() });
   };
 
@@ -127,7 +127,8 @@ export default function UsersPanel() {
       must_change_password: true,
     };
     setConfirmAdd(null);
-    run(create.mutateAsync(body).then(() => setDraft(BLANK)));
+    // Created, both close; refused, the add dialog stays open with the reason.
+    run(create.mutateAsync(body).then(() => { setDraft(BLANK); setAdding(false); }));
   };
 
   const reallyRemove = () => {
@@ -265,6 +266,8 @@ export default function UsersPanel() {
       {adding && (
         <Modal title="Add a user" icon={UserPlus} onClose={() => setAdding(false)}
           footer={<Btn variant="ghost" size="sm" onClick={() => setAdding(false)}>Cancel</Btn>}>
+          {/* The page's own note is behind the dialog — say it here too. */}
+          {err && <div style={{ marginBottom: 12 }}><Note tone="amber">{err}</Note></div>}
           {addForm}
         </Modal>
       )}

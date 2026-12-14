@@ -852,6 +852,26 @@ group("V-7.14.0 · LUT", () => {
   check(A, "the LUT papers are offered by sea and by air", ["8A", "8B", "8C", "30A", "40A"].every((n) => M.docInMode(n, "air") && M.docInMode(n, "water")));
 });
 
+// 12 · V-7.16.0 — the PO's boxes & volume has no CAPACITY / BALANCE and no
+// "GST 18%" in its heading; the pre-shipment copy keeps all three.
+group("V-7.16.0", () => {
+  const A = "V-7.16.0";
+  const t12p = text(html("12P", orderCtx712));
+  check(A, "12P: no CAPACITY or BALANCE", !/CAPACITY|BALANCE/.test(t12p));
+  check(A, "12P: no GST in the heading", !/GST\s*\d/.test(t12p) && !/as per supplier/.test(t12p));
+  check(A, "12P: the rate still heads its GST column", /Taxable Purchase 18% Total Pur value/.test(t12p), t12p.slice(0, 300));
+  const sh12p = parts("12P", orderCtx712)[0].sheet.rows.map((r) => String(r[0]?.v ?? ""));
+  check(A, "12P's Excel: no CAPACITY or BALANCE row", !sh12p.includes("CAPACITY") && !sh12p.includes("BALANCE"));
+  const t12 = text(html("12"));
+  check(A, "12 keeps CAPACITY, BALANCE and its GST line", /CAPACITY/.test(t12) && /BALANCE/.test(t12) && /GST 18%/.test(t12));
+  const sh12 = parts("12")[0].sheet.rows.map((r) => String(r[0]?.v ?? ""));
+  check(A, "12's Excel keeps both rows", sh12.includes("CAPACITY") && sh12.includes("BALANCE"));
+  // Export under LUT is chosen on record packing; its letters follow it.
+  check(A, "the GST letters only for an invoice under LUT",
+    ["8B", "8C", "30A"].every((n) => M.docForLut(n, { lut: true }) && !M.docForLut(n, { lut: false }) && !M.docForLut(n, {})));
+  check(A, "the purchase order and the bank's letter either way", ["8A", "40A", "8", "18"].every((n) => M.docForLut(n, {}) && M.docForLut(n, { lut: true })));
+});
+
 /* ---- write the papers out ---------------------------------------------------- */
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });

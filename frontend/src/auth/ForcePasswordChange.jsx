@@ -46,20 +46,19 @@ export default function ForcePasswordChange() {
 
   return (
     <div className="login">
+      {/* Laid out as the sign-in screen: the name, then the card, centred. */}
       <div className="login-brand">
-        <div className="row" style={{ gap: 18 }}>
-          <BrandMark size={76} />
-          <div>
-            <div style={{ fontWeight: 780, fontSize: 40, lineHeight: 1.1, color: "#fff", letterSpacing: "-0.5px" }}>Jaikvin Global</div>
-            <div style={{ fontSize: 15, letterSpacing: 5, color: "#9fc0d8", marginTop: 6 }}>EXPORT SYSTEM</div>
-          </div>
+        <BrandMark size={76} />
+        <div>
+          <div className="login-title">Jaikvin Global</div>
+          <div className="login-tag">EXPORT SYSTEM</div>
         </div>
-        <p style={{ marginTop: 26 }}>
-          The password you were given was typed by somebody else and told to you.
-          Choose your own now — from this point nobody but you knows it, and
-          nobody, including the admin, can read it back.
-        </p>
       </div>
+      <p className="login-lede">
+        The password you were given was typed by somebody else and told to you.
+        Choose your own now — from this point nobody but you knows it, and
+        nobody, including the admin, can read it back.
+      </p>
 
       <div className="login-panel">
         <div className="login-card">

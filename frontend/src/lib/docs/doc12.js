@@ -44,7 +44,9 @@ export function boxVolBlocks(ctx, lines = L(ctx)) {
    drops — the GST is the purchase × the rate in its own heading. */
 export const BV_PO_COLS = 11;
 
-export function boxesVolumeSheet(ctx, blocks, ex, cols = 16) {
+/* `room` false leaves off the container's CAPACITY and the BALANCE left in
+   it: the purchase order's copy (12P, V-7.16.0) is no container's load. */
+export function boxesVolumeSheet(ctx, blocks, ex, cols = 16, { room = true } = {}) {
   const H = (v) => ({ v, s: BV.hdC });
   /* The rate sits in the heading and every line reads it, as their sheet has
      it — unless the factories on the sheet are taxed at different rates, when
@@ -113,8 +115,10 @@ export function boxesVolumeSheet(ctx, blocks, ex, cols = 16) {
     out.push(row);
     return out.length;
   };
-  const cap = foot("CAPACITY", { v: CONTAINER_CBM, t: "n", s: BV.tVol });
-  foot("BALANCE", { f: `D${cap}-D${grand}`, s: BV.tVol });
+  if (room) {
+    const cap = foot("CAPACITY", { v: CONTAINER_CBM, t: "n", s: BV.tVol });
+    foot("BALANCE", { f: `D${cap}-D${grand}`, s: BV.tVol });
+  }
 
   /* Their widths are the design and the headings are wrapped to fit them, so
      the sheet is not re-measured. Only the label column is: their factories
@@ -141,8 +145,9 @@ export function boxesVolumeSheet(ctx, blocks, ex, cols = 16) {
 }
 
 /* The paper itself. `cols` 16 is the pre-shipment sheet; 11 (BV_PO_COLS) the
-   purchase order's copy, which ends at Taxable Sales (USD). */
-function boxVolHtml(ctx, blocks, ex, { cols = 16, title, sub }) {
+   purchase order's copy, which ends at Taxable Sales (USD) and, with `room`
+   false, has no CAPACITY or BALANCE under its total. */
+function boxVolHtml(ctx, blocks, ex, { cols = 16, title, sub, room = true }) {
   // A difference of less than half a paisa is none, not "-0.00".
   const acc = (n) => (Math.abs(Number(n) || 0) < 0.005 ? 0 : Number(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cell = (v, t, val) => `<td class="r" data-t="${t}" data-v="${val}">${v}</td>`;
@@ -192,8 +197,7 @@ function boxVolHtml(ctx, blocks, ex, { cols = 16, title, sub }) {
       <tr>${heads.slice(0, cols).map((h) => `<th class="g">${esc(h)}</th>`).join("")}</tr>
       ${blocks.map((b) => b.rows.map(lineRow).join("") + totalRow("TOTAL", b.rows) + spacer).join("")}
       ${totalRow("TOTAL", all)}
-      ${footRow("CAPACITY", CONTAINER_CBM)}
-      ${footRow("BALANCE", CONTAINER_CBM - volume)}
+      ${room ? footRow("CAPACITY", CONTAINER_CBM) + footRow("BALANCE", CONTAINER_CBM - volume) : ""}
     </table>`;
 }
 
@@ -211,14 +215,19 @@ export const B_12 = (ctx) => {
    pre-shipment sheet raised off the order book instead of an invoice: what the
    order comes to in boxes, volume, weight and value, factory by factory, up to
    its taxable sales in dollars. The rupee half and the difference belong to the
-   shipment and stay on the pre-shipment copy. */
+   shipment and stay on the pre-shipment copy.
+
+   An order is not a container's load, so it has no CAPACITY or BALANCE under
+   its total, and its heading names the order and its date only — the rate
+   stands over its GST column (V-7.16.0). */
 export const B_12P = (ctx) => {
   const ex = exRate(ctx);
   const blocks = boxVolBlocks(ctx, orderRows(ctx));
   const html = boxVolHtml(ctx, blocks, ex, {
     cols: BV_PO_COLS,
+    room: false,
     title: "PURCHASE ORDER BOXES &amp; VOLUME",
-    sub: (one) => `PO ${esc(poHeaderList(ctx))} · GST ${one != null ? pctOf(one) : "as per supplier"}`,
+    sub: () => `PO ${esc(poHeaderList(ctx))}`,
   });
-  return { name: "PO_Boxes_Volume", html, sheet: boxesVolumeSheet(ctx, blocks, ex, BV_PO_COLS) };
+  return { name: "PO_Boxes_Volume", html, sheet: boxesVolumeSheet(ctx, blocks, ex, BV_PO_COLS, { room: false }) };
 };

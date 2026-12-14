@@ -65,7 +65,8 @@ export function intraState(ctx, supId) {
 export const pctText = (x) => (x > 0 && x < 0.01 ? `${(x * 100).toFixed(2)}%` : `${Number((x * 100).toFixed(2))}%`);
 
 /* ---- export under LUT (V-7.14.0) -------------------------------------------
-   A shipment ticked "Export under LUT" (Shipment details) is exported without
+   A shipment ticked "Export under LUT" (on record packing, V-7.16.0 — on the
+   shipment details before) is exported without
    payment of IGST, under the Letter of Undertaking in Setup → Statutory
    details. Its goods are bought from the factories at the merchant exporter's
    concessional 0.1 % (Notification 40/2017 & 41/2017): IGST @ 0.10 % from a

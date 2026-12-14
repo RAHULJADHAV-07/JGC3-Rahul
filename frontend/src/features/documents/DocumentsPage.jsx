@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
   FileText, Check, AlertTriangle, Search, ArrowRight, Layers, Ship, Truck,
-  ClipboardList,
+  ClipboardList, Info as InfoIcon,
 } from "lucide-react";
 import {
   Card, CardHead, Btn, Field, Input, Select, Pill, Empty, Note, SearchInput, Info,
@@ -30,7 +30,7 @@ import { dmy, dmyNum } from "../../lib/format.js";
 import { INV_STATUS_TONE } from "../../lib/constants.js";
 import ShipmentWizard from "../shipments/ShipmentWizard.jsx";
 import { portsFor } from "../../lib/ports.js";
-import { docInMode, listFor, lutYes, modeLabel, shipComplete, shipMode, splitVessel, withVessel } from "../../lib/modes.js";
+import { docForLut, docInMode, listFor, LUT_ONLY_DOCS, lutYes, modeLabel, shipComplete, shipMode, splitVessel, withVessel } from "../../lib/modes.js";
 import { useTransportLoader } from "../../lib/loaderMode.js";
 
 /* Documents — the export papers, generated live.
@@ -91,7 +91,6 @@ function PreShipPanel({ inv, onWizard }) {
     ["skids", "No. of skids", "number"], ["skidWt", "Skid wt (kg)", "number"],
     ["freight", "Approx freight (US$)", "number"], ["exRate", "Exchange rate ₹/$", "number"],
     ["otherRef", "Other reference(s)", "text"],
-    ["lut", "Export under LUT", "yesno"],
   ] : [
     ["container", "Container No.", "text"], ["seal", "Seal No.", "text"],
     ["blNo", "BL No.", "text"], ["blDate", "BL Date", "date"], ["tareWt", "Tare wt (kg)", "number"],
@@ -100,9 +99,9 @@ function PreShipPanel({ inv, onWizard }) {
     // Printed beside the buyer's orders on the custom invoice and the packing
     // lists — "Other Reference(s):" (V-7.13.0; before, only the 3-step shipment had it).
     ["otherRef", "Other reference(s)", "text"],
-    /* Export under LUT (V-7.14.0): purchases at GST 0.10 %, the custom
-       invoice at 18 % with nothing charged, "Under LUT No. … DT …". */
-    ["lut", "Export under LUT", "yesno"],
+    /* Export under LUT (V-7.14.0) is no longer asked here: it is chosen on
+       record packing and corrected on Edit invoice (V-7.16.0). Saving these
+       fields keeps it — `f` starts from the invoice's whole shipment. */
   ];
 
   return (
@@ -128,13 +127,7 @@ function PreShipPanel({ inv, onWizard }) {
       <div className="ship-fields">
         {F.map(([k, label, type]) => (
           <Field key={k} label={label}>
-            {type === "yesno" ? (
-              <Select className="input-sm" value={lutYes(f[k]) ? "yes" : "no"} aria-label={label}
-                onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value === "yes" }))}>
-                <option value="no">No — IGST paid</option>
-                <option value="yes">Yes — under LUT</option>
-              </Select>
-            ) : LISTED[k] ? (
+            {LISTED[k] ? (
               <Select className="input-sm" value={f[k] ?? ""} aria-label={label} placeholder="— select —"
                 onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))}>
                 <option value="">— select —</option>
@@ -251,7 +244,10 @@ export default function DocumentsPage({ group }) {
      no container papers by air, no AWB papers by sea (lib/modes.js). The PO
      papers come before any mode exists. */
   const invMode = shipMode(inv?.ship);
-  const inMode = (no) => isPoDoc(no) || docInMode(no, invMode);
+  /* …and the LUT's own letters only for an invoice packed under LUT
+     (V-7.16.0, chosen on record packing). */
+  const invLut = lutYes(inv?.ship?.lut);
+  const inMode = (no) => isPoDoc(no) || (docInMode(no, invMode) && docForLut(no, inv?.ship));
 
   /* Which source this screen is reading. A PO-only menu head is always PO;
      the full library follows whichever document is open. */
@@ -263,7 +259,7 @@ export default function DocumentsPage({ group }) {
   const allDocs = allDocsAnyMode.filter(inMode);
   const groups = useMemo(() => {
     return catalogue.map((g) => ({ ...g, docs: g.docs.filter((no) => inMode(no) && docMatches(no, q)) })).filter((g) => g.docs.length);
-  }, [q, catalogue, invMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, catalogue, invMode, invLut]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* A paper this mode does not use (VGM by air, say) gives way to the first
      one it does, rather than previewing a container form for a flight. */
@@ -443,6 +439,7 @@ export default function DocumentsPage({ group }) {
             ? <Pill tone="teal"><ClipboardList size={11} /> raised from the order — no invoice needed</Pill>
             : <>
               <Pill tone="teal">{modeLabel(invMode)}</Pill>
+              {invLut && <Pill tone="teal">Export under LUT</Pill>}
               {done
                 ? <Pill tone="green"><Check size={11} /> shipment details complete</Pill>
                 : <Pill tone="amber"><AlertTriangle size={11} /> shipment details pending</Pill>}
@@ -450,6 +447,16 @@ export default function DocumentsPage({ group }) {
           <span className="grow" />
           <div style={{ minWidth: "min(240px, 100%)" }}><SearchInput value={q} onChange={setQ} placeholder="Find a document…" /></div>
         </div>
+        {/* The LUT's letters are held back for an invoice not packed under
+            LUT — say where that is chosen, rather than leave them missing. */}
+        {!poMode && inv && !invLut && !q && catalogue.some((g) => g.docs.some((no) => LUT_ONLY_DOCS.includes(no))) && (
+          <div style={{ marginTop: 12 }}>
+            <Note tone="teal" icon={InfoIcon}>
+              {inv.invoice_no} is not exported under LUT, so the GST declaration and the GST documents are not listed.
+              Choose <b>Export under LUT</b> on Shipment → Record packing (or Edit invoice) to raise them.
+            </Note>
+          </div>
+        )}
         {!poMode && !done && (
           <div style={{ marginTop: 12 }}>
             <Note tone="amber" icon={AlertTriangle}>

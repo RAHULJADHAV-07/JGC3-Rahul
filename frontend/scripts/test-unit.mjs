@@ -283,6 +283,7 @@ test("a port removed from the list is not offered, even if a buyer holds it", ()
 import {
   shipMode, entryModes, listFor, unconfirmed, containerDone, shipStepDone, shipComplete,
   docsForMode, docInMode, carriageRef, flightLegs, MODE_CHECKLIST, SEA_ONLY_DOCS, AIR_ONLY_DOCS,
+  docForLut, LUT_ONLY_DOCS, lutYes,
 } from "../src/lib/modes.js";
 
 const OPTS = {
@@ -367,6 +368,21 @@ test("the papers offered follow the mode", () => {
   assert.deepEqual(docsForMode(all, "land"), docsForMode(all, "water"));
   SEA_ONLY_DOCS.forEach((no) => assert.equal(docInMode(no, "air"), false));
   AIR_ONLY_DOCS.forEach((no) => assert.equal(docInMode(no, "water"), false));
+});
+
+test("the LUT's own letters are offered only for an invoice under LUT (V-7.16.0)", () => {
+  assert.deepEqual(LUT_ONLY_DOCS, ["8B", "8C", "30A"]);
+  LUT_ONLY_DOCS.forEach((no) => {
+    assert.equal(docForLut(no, { lut: true }), true, no);
+    assert.equal(docForLut(no, { lut: "Yes" }), true, no);
+    assert.equal(docForLut(no, { lut: false }), false, no);
+    assert.equal(docForLut(no, {}), false, no);
+    assert.equal(docForLut(no, undefined), false, no);
+  });
+  // The purchase order, the bank's letter and the rest go either way.
+  ["8A", "40A", "8", "18", "12"].forEach((no) => assert.equal(docForLut(no, {}), true, no));
+  assert.equal(lutYes(true), true);
+  assert.equal(lutYes(false), false);
 });
 
 test("the air checklist lists no container paper and every air-only paper", () => {

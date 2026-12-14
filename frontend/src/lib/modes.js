@@ -138,8 +138,18 @@ export const AIR_ONLY_DOCS = ["16A", "26A"];
 export const ANY_MODE_DOCS = ["35"];
 
 /* Whether a shipment is exported under LUT (V-7.14.0) — `ship.lut`, saved as
-   true / false; a "Yes" typed in by hand counts too. */
+   true / false; a "Yes" typed in by hand counts too. It is chosen on record
+   packing and corrected on Edit invoice (V-7.16.0). */
 export const lutYes = (v) => v === true || /^(y|yes|true|1)$/i.test(String(v ?? "").trim());
+
+/* The letters only an export under LUT has (V-7.16.0): the GST declaration
+   and the GST documents to each factory, and the second lot after sailing.
+   They are offered for an invoice packed under LUT and for no other — the
+   declaration claims the concessional rate, which an IGST-paid shipment does
+   not. The purchase order (8A) and the bank's request letter (40A) go with
+   either. */
+export const LUT_ONLY_DOCS = ["8B", "8C", "30A"];
+export const docForLut = (no, ship) => !LUT_ONLY_DOCS.includes(String(no)) || lutYes(ship?.lut);
 
 /* The papers of an export under LUT and the bank's request letter (V-7.14.0)
    go with the goods however they travel — the CA's request letter itself is
