@@ -117,7 +117,8 @@ export default function ShipmentsPage() {
         )}
       </Card>
 
-      {openInv && <InvoiceModal inv={openInv} onClose={() => setOpenId(null)} onEditShip={() => { setWizId(openInv.id); setOpenId(null); }} />}
+      {/* The 3-step shipment opens over the invoice and comes back to it. */}
+      {openInv && <InvoiceModal inv={openInv} onClose={() => setOpenId(null)} onEditShip={() => setWizId(openInv.id)} />}
       {wizInv && <ShipmentWizard inv={wizInv} onClose={() => setWizId(null)} />}
       {editInv && <InvoiceEditModal inv={editInv} onClose={() => setEditId(null)} />}
     </div>

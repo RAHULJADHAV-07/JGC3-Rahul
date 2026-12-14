@@ -185,8 +185,9 @@ export default function PackingPage() {
       )}
 
       {drawer && <RecordPackingDrawer onClose={() => setDrawer(false)} />}
+      {/* The 3-step shipment opens over the invoice and comes back to it. */}
       {selInv && <InvoiceModal inv={selInv} onClose={() => setSelId(null)}
-        onEditShip={() => { setWizId(selInv.id); setSelId(null); }} />}
+        onEditShip={() => setWizId(selInv.id)} />}
       {wizInv && <ShipmentWizard inv={wizInv} onClose={() => setWizId(null)} />}
       {editInv && <InvoiceEditModal inv={editInv} onClose={() => setEditId(null)} />}
     </div>

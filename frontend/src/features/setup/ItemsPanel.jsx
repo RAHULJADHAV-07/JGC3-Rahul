@@ -452,9 +452,11 @@ export default function ItemsPanel() {
       <FormulaPanel title="What gets calculated from these fields?" rows={formulas} />
 
       {addItem && <AddItemDrawer onClose={() => setAddItem(false)} />}
+      {/* The picker stays open under the item it opened: saving or closing
+          that item comes back to the picker, not to the page (V-7.16.0). */}
       {picking && (
         <ItemPicker suppliers={suppliers} onClose={() => setPicking(false)}
-          onPick={(it) => { setPicking(false); setEditing(it); }} />
+          onPick={(it) => setEditing(it)} />
       )}
       {colMgr && <ColumnManager cols={customCols} catalogue={DEF} onClose={() => setColMgr(false)}
         saving={saveCols.isPending}

@@ -7,6 +7,17 @@
 
 export const RELEASES = [
   {
+    version: "7.16.0",
+    date: "2026-12-14",
+    notes: [
+      "PO Reports → Boxes & volume: no CAPACITY or BALANCE rows under the total, and the heading reads the PO and its date only (no “GST 18%”) — in the preview, PDF, Word and Excel. Pre-Shipment → Boxes & volume keeps them as before.",
+      "Export under LUT is now chosen on Shipment → Record packing, beside the shipping mark, and corrected on Edit invoice — no longer on the Pre-Shipment shipment details. Every paper follows that choice as before; the 3-step shipment asks only the GST letter numbers and dates, and only for an invoice under LUT.",
+      "The documents follow it: Suppliers' Reports → GST declaration and GST documents, and Post Shipment → GST documents (second lot), are listed only for an invoice exported under LUT, and an “Export under LUT” tag shows beside the invoice. For any other invoice a note says where to choose it.",
+      "Sign-in screen: one colour instead of two halves — the brand navy, softly blurred — with Jaikvin Global and the sign-in card together in the middle of the screen. The first sign-in's Choose your password screen matches.",
+      "Popups open one over another: a popup opened from a popup — Setup → Items → Edit an item, then the item; an invoice, then Edit shipment details; a purchase order, then Edit; an item, then Price history — comes back to the one it was opened from when it is saved, cancelled or closed (Escape closes only the top one), instead of jumping to the page.",
+    ],
+  },
+  {
     version: "7.15.0",
     date: "2026-12-11",
     notes: [

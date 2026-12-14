@@ -1412,6 +1412,15 @@ input[type="number"] {
   color: var(--faint);
 }
 
+/* A popup's own layer on <body> (Modal / Drawer, V-7.16.0), zoomed as #root
+   is so its type matches the page. Layers stack in the order they open: a
+   popup opened from another sits over it, and closing it shows that one again. */
+.jg-popup-layer {
+  zoom: var(--app-zoom);
+  position: relative;
+  z-index: 60;
+}
+
 /* Guided sheet — now a centred panel, sharing the .modal sizing rule above. */
 .drawer-backdrop {
   position: fixed;
@@ -1971,48 +1980,90 @@ input[type="number"] {
 /* ============================================================
    Login screen
    ============================================================ */
+/* One colour — the brand navy, in both themes — with two soft, blurred
+   glows of the same navy behind, and the name over the sign-in card in the
+   middle of the screen (V-7.16.0; before, a navy half beside a plain half). */
 .login {
+  --login-bg: #14304c;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   min-height: calc(100vh / var(--app-zoom));
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  background: var(--bg, var(--surface-2));
-}
-.login-brand {
-  background: linear-gradient(160deg, var(--brand) 0%, var(--brand-2) 70%);
-  color: #cfe0ee;
-  padding: 56px 60px;
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  align-items: center;
   justify-content: center;
+  gap: 30px;
+  padding: 40px 20px;
+  background: var(--login-bg);
 }
-.login-brand h1 {
+.login::before,
+.login::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(90px);
+  pointer-events: none;
+}
+.login::before {
+  width: 62vmax;
+  height: 62vmax;
+  left: -18vmax;
+  top: -24vmax;
+  background: rgba(118, 168, 214, 0.2);
+}
+.login::after {
+  width: 54vmax;
+  height: 54vmax;
+  right: -18vmax;
+  bottom: -26vmax;
+  background: rgba(118, 168, 214, 0.14);
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.login-title {
+  font-weight: 780;
+  font-size: 40px;
+  line-height: 1.1;
   color: #fff;
-  font-size: clamp(28px, 3.2vw, 42px);
-  line-height: 1.12;
   letter-spacing: -0.5px;
-  margin: 0;
 }
-.login-brand p {
+.login-tag {
+  font-size: 15px;
+  letter-spacing: 5px;
+  color: #9fc0d8;
+  margin-top: 6px;
+}
+/* The first sign-in's word on choosing a password, under the name. */
+.login-lede {
+  max-width: 480px;
+  margin: -12px 0 0;
+  text-align: center;
   font-size: 14.5px;
   line-height: 1.6;
-  max-width: 480px;
-  margin: 0;
+  color: #cfe0ee;
 }
 .login-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 40px 24px;
   gap: 18px;
+  width: 100%;
 }
+/* Frosted: the blurred navy shows faintly through it. */
 .login-card {
   width: min(430px, 100%);
-  background: var(--card, var(--surface));
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card, var(--surface)) 92%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow-2);
+  box-shadow: 0 24px 60px rgba(4, 14, 26, 0.38);
   padding: 30px 30px 22px;
 }
 .login-card h2 {
@@ -2115,14 +2166,32 @@ input[type="number"] {
 }
 .login-foot {
   font-size: 11.5px;
-  color: var(--faint);
+  color: rgba(255, 255, 255, 0.62);
 }
-@media (max-width: 900px) {
+.login-foot .footer-brand {
+  color: #fff;
+}
+.login-foot .footer-brand:hover {
+  color: #9fc0d8;
+}
+@media (max-width: 600px) {
   .login {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding: 28px 14px;
   }
   .login-brand {
-    display: none;
+    gap: 12px;
+  }
+  .login-brand .brand-mark {
+    width: 54px !important;
+    height: 54px !important;
+  }
+  .login-title {
+    font-size: 30px;
+  }
+  .login-tag {
+    font-size: 12px;
+    letter-spacing: 4px;
   }
 }
 

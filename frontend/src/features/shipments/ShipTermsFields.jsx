@@ -2,7 +2,7 @@ import { Plane, Ship, Truck } from "lucide-react";
 import { Field, Input, Select, Seg } from "../../components/ui/index.jsx";
 import { useOptions } from "../../api/hooks.js";
 import { portsFor } from "../../lib/ports.js";
-import { MODES, listFor, modeLabel, shipMode } from "../../lib/modes.js";
+import { MODES, listFor, lutYes, modeLabel, shipMode } from "../../lib/modes.js";
 
 /* The shipment's terms, picked from the lists kept under Setup → Additional
    settings rather than typed fresh on every invoice — so "FOB MUMBAI" is
@@ -37,6 +37,21 @@ function ListSelect({ label, value, options, onChange, hint, empty = "— select
         <option value="">{empty}</option>
         {options.map((o) => <option key={o} value={o}>{o}</option>)}
         {cur && !known && <option value={cur}>{cur} ({otherMode ? `not for ${modeLabel(mode)}` : "not on the list"})</option>}
+      </Select>
+    </Field>
+  );
+}
+
+/* Export under LUT — Yes / No, on record packing and Edit invoice (V-7.16.0).
+   The papers read it off the invoice: purchases at GST 0.10 %, the custom
+   invoice at 18 % with nothing charged, "Under LUT No. … DT …", and the GST
+   letters to each supplier are raised only for a Yes. */
+export function LutField({ value, onChange }) {
+  return (
+    <Field label="Export under LUT" hint="Yes: the goods are bought at GST 0.10 % (IGST, or CGST + SGST 0.05 % each inside Maharashtra), the custom invoice states 18 % with nothing charged under the LUT in Setup → Statutory details, and the GST declaration and GST documents to each supplier are raised. No: IGST paid, as before.">
+      <Select value={lutYes(value) ? "yes" : "no"} onChange={(e) => onChange(e.target.value === "yes")} aria-label="Export under LUT">
+        <option value="no">No — IGST paid</option>
+        <option value="yes">Yes — under LUT</option>
       </Select>
     </Field>
   );

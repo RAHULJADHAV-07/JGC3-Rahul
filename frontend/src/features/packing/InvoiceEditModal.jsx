@@ -13,8 +13,9 @@ import { fillOldest, forget as forgetPicks, fromLines, leftAfter, pickForAll, pl
 import { legsFor, projectOwed, walkOldest, withLegsBack } from "../../lib/poProject.js";
 import { useDebounced } from "../../lib/useDebounced.js";
 import { PoForAll, PoPicker } from "./PoPicker.jsx";
+import { LutField } from "../shipments/ShipTermsFields.jsx";
 import { useTransportLoader } from "../../lib/loaderMode.js";
-import { shipMode } from "../../lib/modes.js";
+import { lutYes, shipMode } from "../../lib/modes.js";
 import PackTag from "../../components/ui/PackTag.jsx";
 import { legsFromPlaced } from "../../lib/packaging.js";
 
@@ -54,6 +55,7 @@ export default function InvoiceEditModal({ inv, onClose }) {
   const [marks, setMarks] = useState(inv.ship?.marks || "");
   const [proformaNo, setProformaNo] = useState(inv.ship?.proformaNo || "");
   const [proformaDate, setProformaDate] = useState(inv.ship?.proformaDate || "");
+  const [lut, setLut] = useState(lutYes(inv.ship?.lut));
   const [serialStart, setSerialStart] = useState(String(inv.serial_start || ""));
   const [lines, setLines] = useState((inv.lines || []).map((l, i) => ({
     key: l.id || `l${i}`, item_id: l.item_id, supplier_id: l.supplier_id,
@@ -176,8 +178,9 @@ export default function InvoiceEditModal({ inv, onClose }) {
       body: {
         invoice_no: invoiceNo, date, serial_start: Number(serialStart) || 0,
         allocation,
-        // The mark and the proforma, given on record packing (V-7.12.0).
-        ship: { ...(inv.ship || {}), marks: marks.trim(), proformaNo: proformaNo.trim(), proformaDate },
+        // The mark and the proforma, given on record packing (V-7.12.0), and
+        // whether it is exported under LUT (V-7.16.0).
+        ship: { ...(inv.ship || {}), marks: marks.trim(), proformaNo: proformaNo.trim(), proformaDate, lut },
         lines: shown.map((l) => ({
           item_id: l.item_id, supplier_id: l.supplier_id, boxes: Number(l.boxes) || 0,
           packaging: l.packaging || null,
@@ -230,6 +233,7 @@ export default function InvoiceEditModal({ inv, onClose }) {
           </Field>
           <Field label="Proforma number"><Input value={proformaNo} onChange={(e) => setProformaNo(e.target.value)} placeholder="e.g. JG/PI/26-27/014" /></Field>
           <Field label="Proforma date"><Input type="date" value={proformaDate} onChange={(e) => setProformaDate(e.target.value)} aria-label="Proforma date" /></Field>
+          <LutField value={lut} onChange={setLut} />
         </div>
         <Btn variant={adding ? "ghost" : "teal"} icon={adding ? X : Plus} onClick={() => setAdding((a) => !a)}>
           {adding ? "Close" : "Add an item"}
