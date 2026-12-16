@@ -13,6 +13,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
+      "has": [{ "type": "host", "value": "jaikvin-global-production.vercel.app" }],
+      "destination": "https://jgc3-production.onrender.com/api/:path*"
+    },
+    {
+      "source": "/api/:path*",
       "destination": "https://jgc3.onrender.com/api/:path*"
     }
   ],
